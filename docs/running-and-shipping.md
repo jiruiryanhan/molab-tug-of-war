@@ -84,12 +84,88 @@ profile, which needs no devices at all.
 
 Once the account is healthy, the upload itself is short. The project is already prepared:
 `ITSAppUsesNonExemptEncryption = false` skips the export questionnaire, the display name is
-set, and an unsigned Release archive for `generic/platform=iOS` has been verified to build.
+set, and the whole archive-and-export path has been run end to end.
 
-1. <https://appstoreconnect.apple.com> → **Apps → +** → **New App**, bundle ID as above.
-2. Xcode → destination **Any iOS Device (arm64)** → **Product → Archive** → **Distribute
-   App → TestFlight**.
-3. Bump `CURRENT_PROJECT_VERSION` for every upload after the first.
+**Verified on 4 Dec 2026.** Both steps succeed from the command line with no Xcode UI, and
+`-allowProvisioningUpdates` creates the distribution certificate and the App Store profile
+on its own:
+
+```bash
+xcodebuild -project TugOfWar.xcodeproj -scheme TugOfWar -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/TugOfWar.xcarchive \
+  -allowProvisioningUpdates archive
+```
+
+```bash
+xcodebuild -exportArchive -archivePath build/TugOfWar.xcarchive \
+  -exportPath build/export -exportOptionsPlist ExportOptions.plist \
+  -allowProvisioningUpdates
+```
+
+with `ExportOptions.plist`:
+
+```xml
+<dict>
+  <key>method</key>        <string>app-store-connect</string>
+  <key>teamID</key>        <string>48UG39GUGA</string>
+  <key>uploadSymbols</key> <true/>
+  <key>destination</key>   <string>export</string>
+  <key>signingStyle</key>  <string>automatic</string>
+</dict>
+```
+
+The archive itself is signed *Apple Development*; the export is what re-signs it. Check the
+result rather than trusting it -- the .ipa must say `Apple Distribution` and
+`beta-reports-active`, or TestFlight will reject it:
+
+```bash
+cd build && unzip -q export/TugOfWar.ipa && codesign -dvv Payload/TugOfWar.app
+```
+
+A correct one reports `Authority=Apple Distribution: ... (48UG39GUGA)`,
+`get-task-allow => false`, `beta-reports-active => true`, and the profile
+`iOS Team Store Provisioning Profile: com.jiruiryanhan.molab.tugofwar`. The 1.0 (1) build
+came out at 2.6 MB.
+
+### Uploading without the Xcode UI
+
+Uploading needs App Store Connect credentials, which the archive and export steps do not.
+An **App Store Connect API key** is the only route that does not put a password on a command
+line, and it also works for the TestFlight steps afterwards:
+
+1. App Store Connect -> **Users and Access -> Integrations -> App Store Connect API ->
+   Team Keys -> +**, role **App Manager**.
+2. Download `AuthKey_XXXXXXXXXX.p8` -- Apple allows this once -- and move it to
+   `~/.appstoreconnect/private_keys/`.
+3. Note the **Key ID** (10 characters) and the **Issuer ID** (a UUID). Neither is secret;
+   the `.p8` is.
+
+An app record has to exist first; the API cannot create one. **Apps -> + -> New App**, iOS,
+bundle ID `com.jiruiryanhan.molab.tugofwar`, any SKU.
+
+```bash
+xcrun altool --list-apps --apiKey <KEYID> --apiIssuer <ISSUERID>
+```
+
+```bash
+xcrun altool --validate-app -f build/export/TugOfWar.ipa -t ios --apiKey <KEYID> --apiIssuer <ISSUERID>
+```
+
+```bash
+xcrun altool --upload-app -f build/export/TugOfWar.ipa -t ios --apiKey <KEYID> --apiIssuer <ISSUERID>
+```
+
+Validate before uploading: a rejected upload still consumes the build number. Processing on
+Apple's side takes a few minutes, after which the build shows up under TestFlight.
+
+For the internal testing group, `xcrun altool --generate-jwt --apiKey <KEYID> --apiIssuer
+<ISSUERID>` prints a bearer token for the App Store Connect REST API, so the group and the
+build assignment can be done with `curl` against `api.appstoreconnect.apple.com` instead of
+clicking through the site. Internal testers are App Store Connect users, up to 100, and they
+need no review.
+
+**Bump `CURRENT_PROJECT_VERSION` for every upload after the first** -- a build number cannot
+be reused even if the upload failed.
 
 ### What to test (paste into TestFlight's notes)
 
