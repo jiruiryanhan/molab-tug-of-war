@@ -30,6 +30,8 @@ struct RenderFrame {
     var amEliminated = false
     var myPullDirectionWorld: CGVector?
     var myYank: Double = 0          // 1 right after a tug, fading back to 0
+    var tilt: CGVector = .zero      // where the level sits, screen axes, y up
+    var pullDirectionScreen: CGVector = .zero   // unit, screen axes, y up
     var camera = CameraState()
     var countdownSeconds: Int?
     var elapsed: Double = 0

@@ -11,6 +11,15 @@ struct GameView: View {
     private var canTug: Bool { frame.status == .playing && frame.amParticipating && !frame.amEliminated }
     /// Landscape on an iPhone: keep the bars thin so the field gets the height.
     private var compact: Bool { verticalSizeClass == .compact }
+    /// The level is only useful where there is a motion sensor. TUG_LEVEL=1 forces it on in
+    /// the Simulator, which has none, so the layout can be checked.
+    private var showsLevel: Bool {
+        #if DEBUG
+        return session.motion.isAvailable || ProcessInfo.processInfo.environment["TUG_LEVEL"] != nil
+        #else
+        return session.motion.isAvailable
+        #endif
+    }
 
     var body: some View {
         NavigationStack {
@@ -162,16 +171,22 @@ struct GameView: View {
     private var controlBar: some View {
         Group {
             if compact {
-                HStack(spacing: 14) {
-                    yankMeter.frame(maxWidth: 240)
+                HStack(spacing: 12) {
+                    if showsLevel { levelIndicator }
+                    yankMeter.frame(maxWidth: 200)
                     tugButton
+                    if showsLevel { recenterButton }
                 }
             } else {
                 VStack(spacing: 10) {
-                    yankMeter
+                    HStack(spacing: 12) {
+                        if showsLevel { levelIndicator }
+                        yankMeter
+                        if showsLevel { recenterButton }
+                    }
                     tugButton
                     Text(session.motion.isAvailable
-                         ? "Yank the phone toward the arrow. Swipe or tap works too."
+                         ? "Hold one end still, lift the other and swing it toward the arrow. Coming back does nothing."
                          : "Swipe toward the arrow, tap the field, or press TUG!")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -183,6 +198,21 @@ struct GameView: View {
         .padding(.top, compact ? 6 : 10)
         .padding(.bottom, compact ? 4 : 6)
         .background(.bar)
+    }
+
+    private var levelIndicator: some View {
+        LevelView(tilt: frame.tilt, target: frame.pullDirectionScreen, color: myColor)
+    }
+
+    private var recenterButton: some View {
+        Button {
+            session.recenterTilt()
+        } label: {
+            Image(systemName: "scope").font(.title3)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(compact ? .large : .extraLarge)
+        .accessibilityLabel("Set the middle of the level")
     }
 
     /// Spikes on every tug and fades back, so you can see a yank land.
@@ -217,4 +247,44 @@ struct GameView: View {
         .disabled(!canTug)
     }
 
+}
+
+/// A spirit level. The dot shows which way the phone is tipped, the ring marks the way to
+/// yank: flick the dot outward past the ring and it counts; letting it fall back does not.
+struct LevelView: View {
+    var tilt: CGVector            // screen axes, y up
+    var target: CGVector          // unit, screen axes, y up
+    var color: Color
+    var size: CGFloat = 46
+
+    /// How far the phone tips before the dot reaches the rim: about 25°.
+    private let fullDeflection = 0.42
+
+    var body: some View {
+        let radius = size / 2
+        let reach = radius - 5
+        let scaled = CGVector(dx: tilt.dx / fullDeflection, dy: tilt.dy / fullDeflection)
+        let length = max(hypot(scaled.dx, scaled.dy), 0.0001)
+        let capped = min(length, 1.0)
+        let dot = CGPoint(x: scaled.dx / length * capped * reach,
+                          y: scaled.dy / length * capped * reach)
+        ZStack {
+            Circle().fill(Color(.tertiarySystemFill))
+            Circle().strokeBorder(.secondary.opacity(0.35), lineWidth: 1)
+            Circle().strokeBorder(.secondary.opacity(0.25), lineWidth: 1)
+                .frame(width: size * 0.34, height: size * 0.34)
+            Circle()
+                .fill(color.opacity(0.55))
+                .frame(width: 6, height: 6)
+                .offset(x: target.dx * reach, y: -target.dy * reach)
+            Circle()
+                .fill(color)
+                .frame(width: 10, height: 10)
+                .offset(x: dot.x, y: -dot.y)
+                .animation(.linear(duration: 0.05), value: tilt.dx)
+                .animation(.linear(duration: 0.05), value: tilt.dy)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
 }

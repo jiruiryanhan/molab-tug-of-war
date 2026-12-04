@@ -204,6 +204,7 @@ final class RoomSession {
                 myInput = .zero
                 lastSentInput = nil
                 yankGlow = 0
+                motion.calibrate()   // however you are holding it now is the middle
                 haptic.prepare()
             }
             if m.status == .lobby {
@@ -404,6 +405,9 @@ final class RoomSession {
 
     // MARK: - Input
 
+    /// Make however the phone is being held right now the middle of the level.
+    func recenterTilt() { motion.calibrate() }
+
     /// One tug of the rope, from a yank of the phone, a swipe, a tap or the button.
     /// Everything goes through here so no input source can out-spam the others.
     func tug(_ count: Int = 1) {
@@ -418,6 +422,15 @@ final class RoomSession {
     }
 
     func updateProfile(_ p: Profile) { profile = p }
+
+    /// Which way my dot pulls, on screen: +x right, +y up, unit length.
+    func pullDirectionScreen() -> CGVector {
+        guard let dirW = pullDirectionWorld() else { return .zero }
+        let d = camera.toScreen(direction: dirW)
+        let length = hypot(d.dx, d.dy)
+        guard length > 0.0001 else { return .zero }
+        return CGVector(dx: d.dx / length, dy: -d.dy / length)
+    }
 
     /// Which way my dot pulls, in world space.
     func pullDirectionWorld() -> CGVector? {
@@ -442,8 +455,7 @@ final class RoomSession {
 
         // 1. Yanks of the phone become tugs, scaled by how well they line up with the arrow.
         if status == .playing, let dirW = pullDirectionWorld(), !amEliminated {
-            let dirS = camera.toScreen(direction: dirW)
-            let pullDir = CGVector(dx: dirS.dx, dy: -dirS.dy)   // screen axes, y up
+            let pullDir = pullDirectionScreen()
             for yank in motion.drainYanks() {
                 let along = yank.direction.dx * pullDir.dx + yank.direction.dy * pullDir.dy
                 guard along > 0.2 else { continue }   // yanking sideways or backwards does nothing
@@ -583,6 +595,8 @@ final class RoomSession {
         f.amEliminated = amEliminated
         f.myPullDirectionWorld = pullDirectionWorld()
         f.myYank = yankGlow
+        f.tilt = motion.tilt
+        f.pullDirectionScreen = pullDirectionScreen()
         f.camera = camera
         if meta.status == .countdown, let startAt = meta.startAt {
             f.countdownSeconds = max(0, Int(ceil((startAt - serverNow) / 1000)))
