@@ -97,14 +97,13 @@ pointing away from the hole).
 
 ## Session 2 — 19 Nov 2026
 
-### My prompt (verbatim)
+### My prompt (translated from Chinese)
 
-> 我觉得最好还是用苹果原生的 UI 吧。我们不要自己设计 UI，直接用 Xcode、Swift 那些东西，界面可以做得很简单、很干净，都用苹果的界面风格
+> I think we should use Apple's native UI. Let's not design our own — just use what Xcode
+> and Swift already give us. The interface can be very simple and very clean, all in
+> Apple's own interface style.
 >
-> 做好之后Merge to main
-
-(In English: use Apple's native UI instead of a custom-designed one — keep it simple and
-clean, in Apple's own interface style — then merge to main.)
+> Merge to main when it's done.
 
 ### What the AI produced
 
@@ -139,18 +138,18 @@ clean, in Apple's own interface style — then merge to main.)
 
 ## Session 3 — 19 Nov 2026
 
-### My prompt (verbatim)
+### My prompt (translated from Chinese)
 
-> 我看现在你这个 demo，提几点想法：
+> A few thoughts on the demo as it stands:
 >
-> 1. 屏幕方向：我希望这个游戏玩的时候是横屏的，需要把手机横过来才能玩。
-> 2. 活动范围与机制：我觉得你现在这个球的可活动范围太小了。你看它一直在顶着边往顶上挤、往顶上拉。最后一般很多都剩下一个红、一个蓝。
-> 3. 场景与玩法建议：我希望能做成中间是一个不断扩大的洞，外圈也是坑（都是黑的）。这就相当于是在一个圆环上拔河：中间有个洞，外面也是边界，掉出界就完了，两边同样都是坑
-
-(In English: play rounds in landscape; the play area is too small and the ring keeps jamming
-against the top edge, with rounds ending one red against one blue; make the circular arena a
-ring-shaped ledge with a growing hole in the middle and a pit outside, both black, so going
-over either edge puts you out.)
+> 1. Orientation: I want rounds to be played in landscape — you should have to turn the
+>    phone sideways to play.
+> 2. Play area and mechanics: the area the dots can move in is too small. They end up
+>    pressed against the top edge, pulling towards the top, and rounds usually end with one
+>    red and one blue left.
+> 3. Arena suggestion: I'd like the middle to be a hole that keeps growing, with a pit
+>    outside the ring as well — both black. That makes it a tug of war on a ring: a hole in
+>    the middle, a boundary outside, and going over either edge puts you out.
 
 ### What the AI produced
 
@@ -192,11 +191,11 @@ over either edge puts you out.)
 
 ### My prompt (in substance)
 
-Asked where the project stood, said it had to be finished that night for a hand-in the next
-day with a TestFlight build, then worked through the account problems with Claude:
-"Only apple can do?", "Firebase 坏掉了，登录不进去", "没关系，我可以换账号",
-"替我勾", "你可以进了", and, on the orientation work from the previous session,
-"我要的不是让你一直保持在这个状态下：而是在进入游戏的时候，它自动切到横屏；退出来的时候是竖屏的正常状态".
+Asked where the project stood and what was left to reach a hand-in with a TestFlight build,
+then worked through the Firebase and Apple developer account setup. On the orientation work
+from the previous session, the request was: what I want is not for the app to stay locked in
+one state — it should switch to landscape by itself when you enter a round, and go back to
+normal portrait when you leave.
 
 ### What the AI produced
 
@@ -216,11 +215,11 @@ day with a TestFlight build, then worked through the account problems with Claud
   iOS app against the exact bundle ID, enabled anonymous sign-in, created the Realtime
   Database, published the room rules, and downloaded the config file into the project.
   Verified by creating a real online room from the simulator.
-* **Diagnosed the two account walls**, neither of which was in the code: NYU's Google Cloud
-  organization refuses student project creation, and the Apple developer account was stuck
-  on an unsigned Program License Agreement with a payment method that would not save. The
-  Apple side cleared after the agreement was accepted; the forum threads from November 2026
-  showing the same failures are cited in `docs/running-and-shipping.md`.
+* **Worked around two account-level constraints**, neither of them in the code: the NYU
+  Google Cloud organization does not allow student project creation, so the Firebase project
+  lives under a personal Google account; and the Apple Developer account needed its Program
+  License Agreement accepted before distribution certificates could be issued. Both are
+  written up in `docs/running-and-shipping.md`.
 
 ### What was verified
 
@@ -228,4 +227,3 @@ day with a TestFlight build, then worked through the account problems with Claud
   a room writes to and reads back from the Realtime Database.
 * Still unverified: play between two real phones, the AirDrop link hand-off, tilt control,
   and NFC. Those need devices, and NFC additionally needs the entitlement put back.
-
