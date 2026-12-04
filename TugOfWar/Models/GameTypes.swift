@@ -93,13 +93,12 @@ struct PlayerRecord: Codable, Identifiable, Equatable {
     var isParticipating: Bool { slot >= 0 }
 }
 
-/// `rooms/{code}/inputs/{uid}` – each phone's live pulling input, read by the host.
+/// `rooms/{code}/inputs/{uid}` – each phone's tug count, read by the host.
 struct PlayerInput: Codable, Equatable {
-    var pull: Double               // 0...1 steady pull (tilt)
-    var tugs: Int                  // number of tug bursts so far this round (monotonic)
+    var tugs: Int                  // tugs so far this round (monotonic)
     var t: Double                  // server time, ms
 
-    static let zero = PlayerInput(pull: 0, tugs: 0, t: 0)
+    static let zero = PlayerInput(tugs: 0, t: 0)
 }
 
 /// `rooms/{code}/state` – the host's simulation, published ~12x per second.

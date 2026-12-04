@@ -66,9 +66,9 @@ struct HomeView: View {
                 }
 
                 Section("How to Play") {
-                    Label("Tilt the phone toward the TUG! arrow to pull steadily.",
+                    Label("Yank the phone toward the TUG! arrow. Short and sharp, again and again — holding it at an angle does nothing.",
                           systemImage: "iphone.gen3.radiowaves.left.and.right")
-                    Label("Swipe toward the arrow, tap the field, or press TUG! for a burst.",
+                    Label("No room to swing? Swipe toward the arrow, tap the field, or press TUG!",
                           systemImage: "hand.draw")
                     Label("Team Linear: pull the knot past your goal line.",
                           systemImage: "arrow.left.and.right")
@@ -134,7 +134,6 @@ struct ProfileSection: View {
             if app.profile.photo != nil {
                 Button("Remove Photo", role: .destructive) { app.profile.photo = nil }
             }
-            Toggle("Invert Tilt", isOn: $app.profile.invertTilt)
         } header: {
             Text("Player")
         } footer: {

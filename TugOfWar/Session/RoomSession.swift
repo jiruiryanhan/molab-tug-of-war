@@ -50,6 +50,8 @@ final class RoomSession {
     @ObservationIgnored private var myRecordRound = -1
     @ObservationIgnored private var hostClaimPending = false
     @ObservationIgnored private var lastTugAt: TimeInterval = -10
+    @ObservationIgnored private var yankGlow: Double = 0
+    @ObservationIgnored private let haptic = UIImpactFeedbackGenerator(style: .rigid)
     @ObservationIgnored private var avatarKeys: [String: String] = [:]
     @ObservationIgnored private var profile: Profile
 
@@ -199,9 +201,10 @@ final class RoomSession {
 
         if m.status != previous?.status {
             if m.status == .countdown {
-                motion.calibrate()
                 myInput = .zero
                 lastSentInput = nil
+                yankGlow = 0
+                haptic.prepare()
             }
             if m.status == .lobby {
                 display = .initial()
@@ -357,7 +360,7 @@ final class RoomSession {
             u[RoomPaths.player(code, p.id) + "/slot"] = -1
         }
         for p in parts {
-            u[RoomPaths.input(code, p.id)] = RTCodec.encode(PlayerInput(pull: 0, tugs: 0, t: serverNow))
+            u[RoomPaths.input(code, p.id)] = RTCodec.encode(PlayerInput(tugs: 0, t: serverNow))
         }
         let m = RoomPaths.meta(code)
         u[m + "/status"] = RoomStatus.countdown.rawValue
@@ -401,13 +404,18 @@ final class RoomSession {
 
     // MARK: - Input
 
-    func tug() {
+    /// One tug of the rope, from a yank of the phone, a swipe, a tap or the button.
+    /// Everything goes through here so no input source can out-spam the others.
+    func tug(_ count: Int = 1) {
         guard status == .playing, amParticipating, !amEliminated else { return }
-        myInput.tugs += 1
-        lastTugAt = CACurrentMediaTime()
+        let now = CACurrentMediaTime()
+        guard now - lastTugAt >= GameConfig.tugCooldown else { return }
+        let n = max(1, count)
+        myInput.tugs += n
+        lastTugAt = now
+        yankGlow = min(1, yankGlow + 0.5 * Double(n))
+        haptic.impactOccurred(intensity: n > 1 ? 1 : 0.65)
     }
-
-    func recenterTilt() { motion.calibrate() }
 
     func updateProfile(_ p: Profile) { profile = p }
 
@@ -432,26 +440,29 @@ final class RoomSession {
         guard let meta, !closed else { return }
         let now = CACurrentMediaTime()
 
-        // 1. Steady pull from the phone's tilt, toward the on-screen arrow.
+        // 1. Yanks of the phone become tugs, scaled by how well they line up with the arrow.
         if status == .playing, let dirW = pullDirectionWorld(), !amEliminated {
             let dirS = camera.toScreen(direction: dirW)
-            var dirUp = CGVector(dx: dirS.dx, dy: -dirS.dy)
-            if profile.invertTilt { dirUp = CGVector(dx: -dirUp.dx, dy: -dirUp.dy) }
-            myInput.pull = motion.pull(toward: dirUp)
+            let pullDir = CGVector(dx: dirS.dx, dy: -dirS.dy)   // screen axes, y up
+            for yank in motion.drainYanks() {
+                let along = yank.direction.dx * pullDir.dx + yank.direction.dy * pullDir.dy
+                guard along > 0.2 else { continue }   // yanking sideways or backwards does nothing
+                let power = along * yank.strength
+                tug(max(1, Int((power * Double(GameConfig.maxYankTugs)).rounded())))
+            }
         } else {
-            myInput.pull = 0
+            _ = motion.drainYanks()
         }
+        yankGlow = max(0, yankGlow - dt * 1.4)
         #if DEBUG
-        if debugAutoTug, status == .playing, amParticipating, !amEliminated {
-            myInput.pull = 0.5 + 0.4 * sin(now * 0.7)
-            if now - lastTugAt > 0.8 { tug() }
-        }
+        if debugAutoTug, status == .playing, amParticipating, !amEliminated,
+           now - lastTugAt > 0.45 { tug() }   // about as often as an eager bot
         #endif
 
         // 2. Send my input, throttled and only when it changed.
         if status == .playing, amParticipating, !amEliminated,
            now - lastInputSend >= GameConfig.inputSendInterval {
-            let changed = lastSentInput.map { abs($0.pull - myInput.pull) > 0.03 || $0.tugs != myInput.tugs } ?? true
+            let changed = lastSentInput.map { $0.tugs != myInput.tugs } ?? true
             if changed {
                 myInput.t = serverNow
                 transport.set(RoomPaths.input(code, myId), value: RTCodec.encode(myInput))
@@ -472,7 +483,7 @@ final class RoomSession {
                 // not zeroed, so their tug watermark survives until they are back.
                 let list = players.filter { $0.slot >= 0 }.compactMap { p -> EnginePlayer? in
                     guard let inp = p.id == myId ? myInput : inputs[p.id] else { return nil }
-                    return EnginePlayer(id: p.id, team: p.team, slot: p.slot, pull: inp.pull, tugs: inp.tugs)
+                    return EnginePlayer(id: p.id, team: p.team, slot: p.slot, tugs: inp.tugs)
                 }
                 let outcome = e.step(dt: dt, players: list)
                 engine = e
@@ -571,7 +582,7 @@ final class RoomSession {
         f.amParticipating = amParticipating
         f.amEliminated = amEliminated
         f.myPullDirectionWorld = pullDirectionWorld()
-        f.myPull = myInput.pull
+        f.myYank = yankGlow
         f.camera = camera
         if meta.status == .countdown, let startAt = meta.startAt {
             f.countdownSeconds = max(0, Int(ceil((startAt - serverNow) / 1000)))

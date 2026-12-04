@@ -1,8 +1,9 @@
 # Tug of War — realtime multiplayer for iPhone
 
 MoLab final project. A real-time tug-of-war you play with friends, each on their own
-iPhone. Tilt the phone toward the **TUG!** arrow to pull steadily; swipe, tap, or hit the
-big button for a burst. Every player is a round dot with a coloured border and their photo
+iPhone. **Yank the phone toward the TUG! arrow** — short and sharp, again and again, the way
+you actually pull a rope. Holding it at an angle does nothing. Swipe, tap, or hit the big
+button when there is no room to swing. Every player is a round dot with a coloured border and their photo
 (or initials) in the middle. The camera stays on *you* but always keeps the centre line or
 the hole in view, panning and zooming smoothly as the rope moves.
 
@@ -110,9 +111,9 @@ Everything for a room lives under `tug/rooms/{CODE}` in Realtime Database:
 
 ## Physics and camera
 
-* Pull strength per player is `pull × 140 pt/s²` (steady tilt) plus `55 pt/s` of velocity
-  per tug burst; the rope has friction (velocity decays 1.8/s). More players = more force,
-  like real tug of war; the lobby keeps teams balanced.
+* The rope only moves on tugs. Each one adds `55 pt/s` of velocity and the rope has friction
+  (velocity decays 1.8/s), so the knot surges and settles rather than gliding. More players
+  pulling = more force, like real tug of war; the lobby keeps teams balanced.
 * Linear: the knot wins at ±250 pt.
 * Circular: everyone stands on a ring-shaped ledge and holds one shared rope, so the rope is
   a zero-sum budget. You move outward while you pull harder than the average of everyone
@@ -122,11 +123,14 @@ Everything for a room lives under `tug/rooms/{CODE}` in Realtime Database:
   much faster after thirty, so the ledge keeps narrowing and a round always ends. The rope
   drawn through the players visibly caves in wherever somebody is losing ground.
   All constants live in `Engine/GameConfig.swift`.
-* Tilt: the gravity vector from CoreMotion is turned into "how far the right edge dips" and
-  "how far the top edge dips". The game projects that onto the on-screen arrow direction,
-  so the rule is always *tilt toward the arrow*. A 3° dead zone, full pull at 22°, neutral
-  re-captured at every countdown and on *recenter*. There's an *Invert tilt* switch in the
-  profile card.
+* Yanks: `CMDeviceMotion.userAcceleration` already has gravity removed, so it measures how
+  hard the phone was *moved*, not how it is held. A movement of at least 0.85 g in the plane
+  of the screen fires a yank, with a 0.22 s refractory so one pull cannot count twice. Its
+  direction is rotated from device axes into screen axes for the current orientation, and
+  the component along the arrow decides the impulse: a full-strength yank straight along the
+  arrow is worth two tugs, a weak or crooked one is worth one, and yanking sideways or
+  backwards is worth nothing. Every input source shares one 0.14 s cooldown, so the button
+  cannot out-spam a yank. See [docs/tilt-yank.md](docs/tilt-yank.md).
 * Camera: in Linear the centre sits 55 % of the way from the centre line to your dot. In
   Circular the world rotates so your pulling direction is straight up, the hole sits below
   you and the outer pit above, and the zoom frames both edges of the ledge, so the view

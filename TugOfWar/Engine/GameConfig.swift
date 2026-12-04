@@ -8,9 +8,11 @@ enum GameConfig {
     static let linearGap: Double = 100         // distance from the knot to the first dot on each side
     static let goalDistance: Double = 250     // linear: knot must travel this far to win
 
-    // Linear: steady pull and tug bursts move the knot along the rope.
-    static let pullForce: Double = 140        // acceleration per unit of steady (tilt) pull
-    static let tugImpulse: Double = 55        // velocity added by one tug burst
+    // The rope only ever moves on tugs: a yank of the phone, a swipe, or the button.
+    // Holding the phone at an angle does nothing.
+    static let tugImpulse: Double = 55        // velocity added by one tug
+    static let tugCooldown: Double = 0.14     // shortest gap between tugs, whatever the source
+    static let maxYankTugs = 2                // tugs a full-strength yank is worth
     static let damping: Double = 1.8          // velocity decay per second (rope friction)
     static let maxSpeed: Double = 420
 
@@ -23,8 +25,7 @@ enum GameConfig {
     static let holeGrowRate: Double = 5       // points per second
     static let holeRushDelay: Double = 30     // after this the hole grows much faster
     static let holeRushRate: Double = 20
-    static let radialForce: Double = 190      // acceleration per unit of pull above the average
-    static let radialTug: Double = 32         // velocity from one tug burst above the average
+    static let radialTug: Double = 42         // velocity from one tug above the average
     static let radialDamping: Double = 2.2    // you slide for a moment, then settle
     static let maxRadialSpeed: Double = 220
 

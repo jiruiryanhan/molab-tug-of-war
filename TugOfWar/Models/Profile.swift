@@ -5,23 +5,20 @@ import UIKit
 struct Profile: Equatable {
     var name: String
     var photo: String?            // base64 JPEG, ~96px square
-    var invertTilt: Bool
 
     static let nameKey = "profile.name"
     static let photoKey = "profile.photo"
-    static let invertKey = "profile.invertTilt"
 
     static func load() -> Profile {
         let d = UserDefaults.standard
         let name = d.string(forKey: nameKey) ?? Self.defaultName()
-        return Profile(name: name, photo: d.string(forKey: photoKey), invertTilt: d.bool(forKey: invertKey))
+        return Profile(name: name, photo: d.string(forKey: photoKey))
     }
 
     func save() {
         let d = UserDefaults.standard
         d.set(name, forKey: Self.nameKey)
         d.set(photo, forKey: Self.photoKey)
-        d.set(invertTilt, forKey: Self.invertKey)
     }
 
     static func defaultName() -> String {

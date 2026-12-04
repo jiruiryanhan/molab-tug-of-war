@@ -29,7 +29,7 @@ struct RenderFrame {
     var amParticipating = false
     var amEliminated = false
     var myPullDirectionWorld: CGVector?
-    var myPull: Double = 0
+    var myYank: Double = 0          // 1 right after a tug, fading back to 0
     var camera = CameraState()
     var countdownSeconds: Int?
     var elapsed: Double = 0

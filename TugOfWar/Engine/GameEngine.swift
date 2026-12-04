@@ -5,7 +5,6 @@ struct EnginePlayer {
     var id: String
     var team: Team
     var slot: Int
-    var pull: Double
     var tugs: Int
 }
 
@@ -55,7 +54,6 @@ struct GameEngine {
     // MARK: - Team Linear
 
     private mutating func stepLinear(_ dt: Double, _ players: [EnginePlayer]) -> RoundOutcome? {
-        var force = 0.0
         var impulse = 0.0
         for p in players where p.slot >= 0 && state.elim[p.id] == nil {
             let dir: Double
@@ -64,10 +62,9 @@ struct GameEngine {
             case .blue: dir = 1
             case .none: continue
             }
-            force += dir * p.pull * GameConfig.pullForce
             impulse += dir * Double(consumeTugs(p)) * GameConfig.tugImpulse
         }
-        state.vx += impulse + force * dt
+        state.vx += impulse
         state.vx *= max(0, 1 - GameConfig.damping * dt)
         state.vx = clamp(state.vx, -GameConfig.maxSpeed, GameConfig.maxSpeed)
         state.x += state.vx * dt
@@ -86,9 +83,9 @@ struct GameEngine {
     // MARK: - Circular
 
     /// Tug of war on a ring-shaped ledge. Everyone holds one rope, so the rope you win is
-    /// rope somebody else loses: a player moves out when they pull harder than the average
-    /// of everyone still standing, and in when they pull less. There is a hole in the middle
-    /// that keeps growing and a pit outside the ledge, so you can lose at either end.
+    /// rope somebody else loses: a player moves out when they tug harder than the average of
+    /// everyone still standing, and in when they tug less. There is a hole in the middle that
+    /// keeps growing and a pit outside the ledge, so you can lose at either end.
     private mutating func stepCircular(_ dt: Double, _ players: [EnginePlayer]) -> RoundOutcome? {
         // The hole grows all round, and much faster once the round drags on.
         let rate: Double
@@ -102,23 +99,19 @@ struct GameEngine {
         state.holeR = min(state.holeR + rate * dt, GameConfig.outerRadius - GameConfig.dotRadius)
 
         var alive: [EnginePlayer] = []
-        var pulls: [Double] = []
         var tugs: [Double] = []
         for p in players where p.slot >= 0 && state.elim[p.id] == nil {
             if state.radii[p.id] == nil { state.radii[p.id] = GameConfig.startRadius }
             alive.append(p)
-            pulls.append(p.pull)
             tugs.append(Double(consumeTugs(p)))
         }
         guard !alive.isEmpty else { return .draw }
 
-        let meanPull = pulls.reduce(0, +) / Double(alive.count)
         let meanTug = tugs.reduce(0, +) / Double(alive.count)
 
         for (i, p) in alive.enumerated() {
             var v = state.radVel[p.id] ?? 0
             v += (tugs[i] - meanTug) * GameConfig.radialTug
-            v += (pulls[i] - meanPull) * GameConfig.radialForce * dt
             v *= max(0, 1 - GameConfig.radialDamping * dt)
             v = clamp(v, -GameConfig.maxRadialSpeed, GameConfig.maxRadialSpeed)
             state.radVel[p.id] = v

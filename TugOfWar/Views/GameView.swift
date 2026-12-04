@@ -163,19 +163,15 @@ struct GameView: View {
         Group {
             if compact {
                 HStack(spacing: 14) {
-                    pullMeter.frame(maxWidth: 240)
+                    yankMeter.frame(maxWidth: 240)
                     tugButton
-                    recenterButton
                 }
             } else {
                 VStack(spacing: 10) {
-                    pullMeter
-                    HStack(spacing: 12) {
-                        tugButton
-                        recenterButton
-                    }
+                    yankMeter
+                    tugButton
                     Text(session.motion.isAvailable
-                         ? "Tilt toward the arrow to pull. Swipe or tap for a tug."
+                         ? "Yank the phone toward the arrow. Swipe or tap works too."
                          : "Swipe toward the arrow, tap the field, or press TUG!")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -189,21 +185,22 @@ struct GameView: View {
         .background(.bar)
     }
 
-    private var pullMeter: some View {
+    /// Spikes on every tug and fades back, so you can see a yank land.
+    private var yankMeter: some View {
         HStack(spacing: 10) {
             Image(systemName: session.motion.isAvailable
-                  ? "iphone.gen3.radiowaves.left.and.right" : "iphone.slash")
+                  ? "iphone.gen3.radiowaves.left.and.right" : "hand.tap")
                 .foregroundStyle(.secondary)
                 .font(.caption)
-            ProgressView(value: canTug ? frame.myPull : 0)
+            ProgressView(value: canTug ? frame.myYank : 0)
                 .tint(myColor)
-            Text(session.motion.isAvailable ? "\(Int(frame.myPull * 100))%" : "No tilt")
-                .font(.caption.monospacedDigit())
+            Text(session.motion.isAvailable ? "Yank" : "Tap")
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: 42, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Pull strength")
+        .accessibilityLabel("Tug strength")
     }
 
     private var tugButton: some View {
@@ -220,16 +217,4 @@ struct GameView: View {
         .disabled(!canTug)
     }
 
-    private var recenterButton: some View {
-        Button {
-            session.recenterTilt()
-        } label: {
-            Image(systemName: "scope")
-                .font(.title3)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(compact ? .large : .extraLarge)
-        .disabled(!session.motion.isAvailable)
-        .accessibilityLabel("Recenter tilt")
-    }
 }

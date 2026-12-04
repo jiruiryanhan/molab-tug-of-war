@@ -1,23 +1,24 @@
 # Tilt input: from holding a lean to yanking
 
-## Where it stands
+**Done.** This describes the change that shipped; the steady lean is gone.
 
-Tilt is wired up and working, but it is a *steady* input: `MotionInput` reads gravity,
-works out how far the phone leans, and reports a 0…1 `pull` toward the TUG! arrow. The
-button is a separate, discrete input: each press is one `tug`, an instant impulse.
+## What it replaced
 
-That makes holding the phone at an angle feel like the whole game, which is not what
-tug of war is. The plan is to replace the steady lean with **yanks**.
+The first version read gravity, worked out how far the phone leaned, and reported a 0…1
+steady `pull` toward the TUG! arrow. Holding the phone at an angle was the whole game, which
+is not what tug of war is — and in the circular arena, where your pull counts only relative
+to everyone else's, a hard lean while everyone else leaned hard moved you nowhere, so the
+input felt dead.
 
-## The change
+## What it does now
 
 A yank is a sharp pull of the phone in some direction — the thing you actually do on a
 rope. It is detected from `CMDeviceMotion.userAcceleration`, which already has gravity
 removed, so it measures how hard the phone was moved, not how it is being held.
 
-* Watch `userAcceleration` at 50–100 Hz.
-* A yank fires when its magnitude crosses a threshold (around 1.2 g) and no yank has fired
-  in the last ~250 ms, so one pull cannot register twice.
+* Watch `userAcceleration` at 60 Hz.
+* A yank fires when its in-plane magnitude crosses 0.85 g and no yank has fired in the last
+  0.22 s, so one pull — which accelerates then decelerates — cannot register twice.
 * The yank's direction is the acceleration vector, rotated from device axes into screen
   axes by the current interface orientation — the same mapping `MotionInput.screenTilt`
   already uses, so it keeps working with the phone in landscape either way up.
@@ -27,23 +28,24 @@ removed, so it measures how hard the phone was moved, not how it is being held.
 
 ## What it changes in the game
 
-The wire format already carries what is needed: `PlayerInput.tugs` is a monotonic count of
-bursts, and `GameEngine.consumeTugs` turns each new one into an impulse. A yank becomes one
-or more tugs scaled by strength, so nothing about the host loop or the protocol changes.
+`PlayerInput` carries a monotonic `tugs` count and nothing else now; the `pull` field is
+gone from the wire. `GameEngine.consumeTugs` turns each new tug into an impulse, so a yank
+is simply worth one or two tugs and the host loop did not change.
 
-The steady `pull` field then drops to zero or near zero. That matters for the two arenas in
-different ways:
+Both arenas run on impulses only:
 
-* **Team Linear** uses `pull` as an absolute force, so removing it makes the knot move only
-  on yanks. Rounds get choppier and more deliberate — closer to the real thing.
-* **Circular** drives radial motion by `pull_i − meanPull`, the pull *relative* to everyone
-  still standing, with tug impulses handled the same way against `meanTug`. With yanks only,
-  the whole arena runs on `tugs[i] − meanTug`, which already works. Tuning
-  `GameConfig.radialTug` upward will be needed once `radialForce` stops contributing.
+* **Team Linear** adds `tugImpulse` of velocity per tug toward that team's goal. Rounds are
+  choppier and more deliberate than they were with a steady force — closer to the real thing.
+* **Circular** drives radial motion by `tugs[i] − meanTug`, each player against the average
+  of everyone still standing, with `radialTug` raised to 42 now that it is the only driver.
 
-Worth keeping in mind: because circular motion is relative to the average, a player who
-leans hard while everyone else also leans hard moves nowhere. That is by design — the rope
-is zero-sum — but it is also why steady tilt feels weak there today.
+Every source of tugs — yank, swipe, tap, button — goes through `RoomSession.tug(_:)`, which
+holds a single 0.14 s cooldown. Without it the button would simply out-spam a yank, which is
+capped at about four a second by the refractory.
+
+The bots yank too: each one picks how eager it is from where it stands on the ledge, and
+that sets the gap between its tugs (0.34 s when it is hugging the hole, 1.5 s when it is
+near the outer edge).
 
 ## Keeping the button
 

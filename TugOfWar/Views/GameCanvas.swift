@@ -136,7 +136,7 @@ struct GameCanvas: View {
                 let lift = r + 46 + pulse * 6
                 // Keep the arrow on screen: drop it below the dot when the dot is near the top.
                 let anchor = CGPoint(x: p.x, y: p.y - lift < 40 ? p.y + lift : p.y - lift)
-                let len = 40 + frame.myPull * 18 + pulse * 10
+                let len = 40 + frame.myYank * 18 + pulse * 10
                 let end = CGPoint(x: anchor.x + d.dx * len, y: anchor.y + d.dy * len)
                 var arrow = Path()
                 arrow.move(to: anchor)
