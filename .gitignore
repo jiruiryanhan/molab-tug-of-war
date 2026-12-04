@@ -15,3 +15,7 @@ GoogleService-Info.plist
 # Swift Package Manager caches
 .build/
 .swiftpm/
+
+# Firebase emulator debug logs
+*-debug.log
+.firebase/
