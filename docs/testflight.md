@@ -49,18 +49,16 @@ In Xcode: **Settings → Accounts → +** and sign in, then open the project, se
 pick the team. `DEVELOPMENT_TEAM` is deliberately left empty in git so it does not fight
 with whichever account builds it.
 
-**The NFC capability is the one likely snag.** The app ships with the NFC entitlement, and
-the App ID must have *NFC Tag Reading* enabled. Automatic signing adds it when your account
-may change the App ID; on a team where you cannot, signing fails with a provisioning error.
-Fix in ten seconds by deleting these lines from `TugOfWar/TugOfWar.entitlements`:
+**NFC is off by default.** A free Personal Team cannot use NFC Tag Reading at all, and on a
+paid team the App ID needs that capability enabled, which is one more thing that can fail at
+signing time. So `TugOfWar/TugOfWar.entitlements` ships empty. The NFC buttons report "not
+available"; room codes and AirDropped links are unaffected.
 
-```xml
-<key>com.apple.developer.nfc.readersession.formats</key>
-<array><string>NDEF</string><string>TAG</string></array>
+To turn NFC back on once signing works, copy the kept entitlement back:
+
+```bash
+cp docs/TugOfWar-with-NFC.entitlements TugOfWar/TugOfWar.entitlements
 ```
-
-The NFC buttons then report "not available" and everything else is unchanged. Room codes
-and AirDropped links still work.
 
 ## 3. App Store Connect record
 
@@ -96,10 +94,32 @@ Team Linear: pull the knot past your goal line. Circular: a ring-shaped ledge wi
 growing hole in the middle and a pit outside — go over either edge and you are out.
 ```
 
-## Fallback if the membership is not ready
+## If the paid membership is stuck
 
-A free Personal Team can still install on your own iPhone for a demo, with two changes:
-delete the NFC entitlement (above) and accept that the build expires after seven days.
-Plug the phone in, pick it as the destination, and Run. Online play still works as long as
-the Firebase plist is in place; it is TestFlight distribution specifically that needs the
-paid membership.
+Xcode saying *"Unable to process request - PLA Update available"* means the Account Holder
+has not accepted the current Program License Agreement — and if accepting it errors with
+*"There was a problem processing your request"*, the membership itself is usually in a
+lapsed or renewal-pending state. Check **developer.apple.com/account → Membership details**:
+if it is anything other than Active, the agreement cannot be signed until that clears, and
+Apple Support is the only route. Through late 2026 the developer forums are full of
+enrolments and renewals stuck for one to three weeks with no reply, so do not plan a
+deadline around it.
+
+Worth trying first, in order, because each takes a minute:
+
+1. Accept the agreement in **Safari**, in a private window, with extensions disabled.
+2. If a banner asks for a card on file, add one — a membership that cannot auto-renew can
+   block the agreement.
+3. Sign out and back in at developer.apple.com, then quit and reopen Xcode.
+
+## Fallback that needs no paid membership
+
+A free Personal Team installs on your own iPhone for a demo. In Xcode pick your Personal
+Team, give the app a bundle ID nobody has registered (for example
+`com.<yourname>.molab.tugofwar2`), plug the phone in, choose it as the destination and Run.
+The build stops working after seven days, which is fine for a demo. Online play still works
+as long as the Firebase plist is in place — it is TestFlight *distribution* that needs the
+paid membership, not running the app.
+
+`docs/demo/` holds screen recordings of both arenas, so there is something to show even if
+no device signing works at all.
