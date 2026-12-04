@@ -36,6 +36,7 @@ TugOfWar/
   Session/                 RoomSession (lobby + host loop + interpolation + camera), bots
   Views/                   Home (Form), Lobby (List), Game canvas + HUD, results sheet
 database.rules.json        Realtime Database rules (signed-in users only)
+docs/demo/                 screen recordings of both arenas
 docs/ai-usage.md           AI assistance log (prompt + what was produced)
 docs/proposal-week10.md    the original week-10 proposal and plan
 ```
@@ -134,6 +135,11 @@ Everything for a room lives under `tug/rooms/{CODE}` in Realtime Database:
 * Rounds are played in landscape. The game screen asks iOS for a landscape interface while
   it is on screen and releases it again on the way out; the tilt input is rotated into
   screen axes, so "tilt toward the arrow" holds however the phone is turned.
+
+## Demo
+
+`docs/demo/circular-ring.mp4` and `docs/demo/linear-rope.mp4` are landscape screen
+recordings of both arenas running against bots.
 
 ## Status
 
