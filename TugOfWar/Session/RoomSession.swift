@@ -6,10 +6,10 @@ import Observation
 /// interpolation and camera, and the per-frame snapshot the game view draws.
 ///
 /// Data flow (mirrors the class MoLobby pattern of `observe(.value)` listeners):
-///   meta     host -> all        room status, mode, host id, round, winner
+///   meta     host -> all        room status, host id, round, winner
 ///   players  everyone -> all    name, photo, team, slot
-///   inputs   everyone -> host   pull + tug count, ≤10 writes/s per phone while playing
-///   state    host -> all        knot / ring position, eliminations, ~12 writes/s
+///   inputs   everyone -> host   a monotonic tug count, written on every tug
+///   state    host -> all        where the knot is, ~12 writes/s
 @MainActor
 @Observable
 final class RoomSession {
@@ -24,11 +24,11 @@ final class RoomSession {
     private(set) var camera = CameraState()
     private(set) var frame = RenderFrame()
     private(set) var avatars: [String: UIImage] = [:]
-    var viewport = CGSize(width: 390, height: 780)
+    var viewport = CGSize(width: 780, height: 300)
     var errorMessage: String?
-    /// DEBUG: pulls and tugs by itself, so the simulator can play a round with no touch input.
-    var debugAutoTug = false
     private(set) var closed = false
+    /// DEBUG: tugs by itself, so the Simulator can play a round with no touch input.
+    var debugAutoTug = false
 
     @ObservationIgnored private var inputs: [String: PlayerInput] = [:]
     @ObservationIgnored private var netState: GameState?
@@ -42,7 +42,6 @@ final class RoomSession {
     @ObservationIgnored private var tokens: [ObserverToken] = []
     @ObservationIgnored private var ticker: DisplayTicker?
     @ObservationIgnored private var bots: BotController?
-    @ObservationIgnored private var elimSeen: [String: TimeInterval] = [:]
     @ObservationIgnored private var lastRound = -1
     @ObservationIgnored private var hasSeenMeta = false
     @ObservationIgnored private var joined = false
@@ -51,9 +50,11 @@ final class RoomSession {
     @ObservationIgnored private var hostClaimPending = false
     @ObservationIgnored private var lastTugAt: TimeInterval = -10
     @ObservationIgnored private var yankGlow: Double = 0
-    @ObservationIgnored private let haptic = UIImpactFeedbackGenerator(style: .rigid)
+    /// What my own tugs should already have done to the rope, before the host says so.
+    @ObservationIgnored private var predictX: Double = 0
     @ObservationIgnored private var avatarKeys: [String: String] = [:]
     @ObservationIgnored private var profile: Profile
+    @ObservationIgnored private let haptic = UIImpactFeedbackGenerator(style: .rigid)
 
     init(code: String, transport: RoomTransport, profile: Profile, isPractice: Bool) {
         self.code = code
@@ -68,20 +69,19 @@ final class RoomSession {
     var isHost: Bool { meta?.hostId == myId }
     var me: PlayerRecord? { players.first { $0.id == myId } }
     var status: RoomStatus { meta?.status ?? .lobby }
-    var mode: GameMode { meta?.mode ?? .linear }
     var serverNow: Double { transport.serverNow }
     var amParticipating: Bool { (me?.slot ?? -1) >= 0 }
-    var amEliminated: Bool { display.elim[myId] != nil }
     var canStart: Bool { isHost && players.count >= 2 && (status == .lobby || status == .finished) }
+    var reds: [PlayerRecord] { players.filter { $0.team == .red } }
+    var blues: [PlayerRecord] { players.filter { $0.team == .blue } }
 
     func player(_ id: String) -> PlayerRecord? { players.first { $0.id == id } }
 
     // MARK: - Lifecycle
 
-    func create(mode: GameMode, teamMode: TeamMode) async {
-        let meta = RoomMeta(code: code, mode: mode, teamMode: mode == .linear ? .teams : teamMode,
-                            hostId: myId, status: .lobby, createdAt: serverNow, startAt: nil,
-                            winner: nil, round: 0, slotCount: 0)
+    func create() async {
+        let meta = RoomMeta(code: code, hostId: myId, status: .lobby, createdAt: serverNow,
+                            startAt: nil, winner: nil, round: 0)
         transport.set(RoomPaths.room(code), value: [
             "meta": RTCodec.encode(meta),
             "state": RTCodec.encode(GameState.initial()),
@@ -99,16 +99,14 @@ final class RoomSession {
     }
 
     private func join(existing meta: RoomMeta) async {
-        var team = Team.none
-        if meta.mode == .linear {
-            let current = (await transport.read(RoomPaths.players(code)) as? [String: Any]) ?? [:]
-            let recs: [PlayerRecord] = current.values.compactMap { RTCodec.decode($0) }
-            let reds = recs.filter { $0.team == .red }.count
-            let blues = recs.filter { $0.team == .blue }.count
-            team = reds < blues ? .red : (blues < reds ? .blue : (Bool.random() ? .red : .blue))
-        }
-        let rec = PlayerRecord(id: myId, name: profile.name, photo: profile.photo, team: team,
-                               slot: -1, colorIndex: team == .blue ? 1 : 0, joinedAt: serverNow)
+        let current = (await transport.read(RoomPaths.players(code)) as? [String: Any]) ?? [:]
+        let recs: [PlayerRecord] = current.values.compactMap { RTCodec.decode($0) }
+        let red = recs.filter { $0.team == .red }.count
+        let blue = recs.filter { $0.team == .blue }.count
+        let team: Team = red < blue ? .red : (blue < red ? .blue : (Bool.random() ? .red : .blue))
+
+        let rec = PlayerRecord(id: myId, name: profile.name, photo: profile.photo,
+                               team: team, slot: -1, joinedAt: serverNow)
         myRecord = rec
         transport.set(RoomPaths.player(code, myId), value: RTCodec.encode(rec))
         transport.onDisconnectRemove(RoomPaths.player(code, myId))
@@ -120,10 +118,7 @@ final class RoomSession {
 
     func addBots(count: Int) {
         let b = BotController(transport: transport, code: code)
-        b.join(count: count, mode: mode, myTeam: me?.team ?? myRecord?.team ?? .red)
-        // So a bot on the ring can ease off near the outer edge and dig in near the hole.
-        b.radiusProvider = { [weak self] id in self?.display.radii[id] }
-        b.holeProvider = { [weak self] in self?.display.holeR ?? GameConfig.holeStartRadius }
+        b.join(count: count, myTeam: me?.team ?? myRecord?.team ?? .red)
         bots = b
     }
 
@@ -190,12 +185,11 @@ final class RoomSession {
             lastRound = m.round
             resetRoundLocal()
             if isHost && (m.status == .countdown || m.status == .playing) {
-                engine = GameEngine(mode: m.mode, teamMode: m.teamMode, slotCount: m.slotCount, state: .initial())
+                engine = GameEngine(state: .initial())
             }
         } else if isHost, engine == nil, m.status == .countdown || m.status == .playing {
             // Became host mid-round (previous host left): continue from the last published state.
-            engine = GameEngine(mode: m.mode, teamMode: m.teamMode, slotCount: m.slotCount,
-                                state: netState ?? .initial())
+            engine = GameEngine(state: netState ?? .initial())
         }
         if !isHost || m.status == .lobby || m.status == .finished { engine = nil }
 
@@ -204,13 +198,13 @@ final class RoomSession {
                 myInput = .zero
                 lastSentInput = nil
                 yankGlow = 0
+                predictX = 0
                 motion.calibrate()   // however you are holding it now is the middle
                 haptic.prepare()
             }
             if m.status == .lobby {
                 display = .initial()
                 netState = nil
-                elimSeen = [:]
             }
         }
         checkHost()
@@ -220,10 +214,11 @@ final class RoomSession {
         engine = nil
         myInput = .zero
         lastSentInput = nil
-        elimSeen = [:]
         display = .initial()
         netState = nil
         lastTugAt = -10
+        yankGlow = 0
+        predictX = 0
     }
 
     private func handlePlayers(_ v: Any?) {
@@ -299,63 +294,40 @@ final class RoomSession {
     // MARK: - Lobby actions
 
     func switchTeam() {
-        guard let me, mode == .linear, status == .lobby || status == .finished else { return }
-        let t = me.team == .red ? Team.blue : Team.red
-        transport.update([
-            RoomPaths.player(code, myId) + "/team": t.rawValue,
-            RoomPaths.player(code, myId) + "/colorIndex": t == .blue ? 1 : 0,
-        ])
+        guard let me, status == .lobby || status == .finished else { return }
+        transport.set(RoomPaths.player(code, myId) + "/team", value: me.team.other.rawValue)
     }
 
     func shuffleTeams() {
-        guard isHost, mode == .linear else { return }
+        guard isHost else { return }
         var u: [String: Any] = [:]
         for (i, p) in players.shuffled().enumerated() {
-            let t: Team = i % 2 == 0 ? .red : .blue
-            u[RoomPaths.player(code, p.id) + "/team"] = t.rawValue
-            u[RoomPaths.player(code, p.id) + "/colorIndex"] = t == .blue ? 1 : 0
+            u[RoomPaths.player(code, p.id) + "/team"] = (i % 2 == 0 ? Team.red : .blue).rawValue
         }
         transport.update(u)
     }
 
-    /// Host only: seat everyone, zero the inputs, and start the countdown.
+    /// Host only: seat everyone on the rope, zero the inputs, and start the countdown.
     func startRound() {
         guard let meta, canStart else { return }
         let parts = Array(players.prefix(GameConfig.maxPlayers))
         var u: [String: Any] = [:]
-        func seat(_ p: PlayerRecord, team: Team, slot: Int, color: Int) {
-            let base = RoomPaths.player(code, p.id)
-            u[base + "/team"] = team.rawValue
-            u[base + "/slot"] = slot
-            u[base + "/colorIndex"] = color
-        }
 
-        switch meta.mode {
-        case .linear:
-            var reds = parts.filter { $0.team == .red }
-            var blues = parts.filter { $0.team == .blue }
-            for p in parts where p.team == .none {
-                if reds.count <= blues.count { reds.append(p) } else { blues.append(p) }
+        var red = parts.filter { $0.team == .red }
+        var blue = parts.filter { $0.team == .blue }
+        if red.isEmpty || blue.isEmpty {
+            red = []; blue = []
+            for (i, p) in parts.shuffled().enumerated() {
+                if i % 2 == 0 { red.append(p) } else { blue.append(p) }
             }
-            if reds.isEmpty || blues.isEmpty {
-                reds = []; blues = []
-                for (i, p) in parts.shuffled().enumerated() {
-                    if i % 2 == 0 { reds.append(p) } else { blues.append(p) }
-                }
-            }
-            for (i, p) in reds.enumerated() { seat(p, team: .red, slot: i, color: 0) }
-            for (i, p) in blues.enumerated() { seat(p, team: .blue, slot: i, color: 1) }
-        case .circular:
-            let order = parts.shuffled()
-            if meta.teamMode == .teams {
-                // Balanced random teams, then random seats around the ring.
-                let teamed = order.enumerated().map { ($0.element, $0.offset % 2 == 0 ? Team.red : Team.blue) }
-                for (slot, pair) in teamed.shuffled().enumerated() {
-                    seat(pair.0, team: pair.1, slot: slot, color: pair.1 == .blue ? 1 : 0)
-                }
-            } else {
-                for (slot, p) in order.enumerated() { seat(p, team: .none, slot: slot, color: slot) }
-            }
+        }
+        for (i, p) in red.enumerated() {
+            u[RoomPaths.player(code, p.id) + "/team"] = Team.red.rawValue
+            u[RoomPaths.player(code, p.id) + "/slot"] = i
+        }
+        for (i, p) in blue.enumerated() {
+            u[RoomPaths.player(code, p.id) + "/team"] = Team.blue.rawValue
+            u[RoomPaths.player(code, p.id) + "/slot"] = i
         }
         for p in players where !parts.contains(where: { $0.id == p.id }) {
             u[RoomPaths.player(code, p.id) + "/slot"] = -1
@@ -368,7 +340,6 @@ final class RoomSession {
         u[m + "/startAt"] = serverNow + GameConfig.countdownMs
         u[m + "/round"] = meta.round + 1
         u[m + "/winner"] = NSNull()
-        u[m + "/slotCount"] = parts.count
         u[RoomPaths.state(code)] = RTCodec.encode(GameState.initial())
         transport.update(u)
     }
@@ -389,10 +360,7 @@ final class RoomSession {
         var u: [String: Any] = [:]
         let m = RoomPaths.meta(code)
         u[m + "/status"] = RoomStatus.finished.rawValue
-        switch outcome {
-        case .winner(let w): u[m + "/winner"] = w
-        case .draw: u[m + "/winner"] = "draw"
-        }
+        if case .winner(let team) = outcome { u[m + "/winner"] = team.rawValue }
         publishSeq += 1
         var s = finalState
         s.seq = publishSeq
@@ -400,6 +368,7 @@ final class RoomSession {
         u[RoomPaths.state(code)] = RTCodec.encode(s)
         transport.update(u)
         display = s
+        predictX = 0
         engine = nil
     }
 
@@ -411,40 +380,33 @@ final class RoomSession {
     /// One tug of the rope, from a yank of the phone, a swipe, a tap or the button.
     /// Everything goes through here so no input source can out-spam the others.
     func tug(_ count: Int = 1) {
-        guard status == .playing, amParticipating, !amEliminated else { return }
+        guard status == .playing, amParticipating, let me else { return }
         let now = CACurrentMediaTime()
         guard now - lastTugAt >= GameConfig.tugCooldown else { return }
         let n = max(1, count)
         myInput.tugs += n
         lastTugAt = now
         yankGlow = min(1, yankGlow + 0.5 * Double(n))
-        haptic.impactOccurred(intensity: n > 1 ? 1 : 0.65)
+        haptic.impactOccurred(intensity: n > 1 ? 1 : 0.7)
+        // A client would otherwise wait a round trip to see its own pull land.
+        if !isHost {
+            predictX += me.team.pullSign * GameConfig.tugImpulse * 0.22 * Double(n)
+        }
     }
 
     func updateProfile(_ p: Profile) { profile = p }
 
-    /// Which way my dot pulls, on screen: +x right, +y up, unit length.
+    /// Which way my dot pulls, in world space.
+    func pullDirectionWorld() -> CGVector {
+        CGVector(dx: me?.team.pullSign ?? 0, dy: 0)
+    }
+
+    /// The same direction on screen: +x right, +y up, unit length.
     func pullDirectionScreen() -> CGVector {
-        guard let dirW = pullDirectionWorld() else { return .zero }
-        let d = camera.toScreen(direction: dirW)
+        let d = camera.toScreen(direction: pullDirectionWorld())
         let length = hypot(d.dx, d.dy)
         guard length > 0.0001 else { return .zero }
         return CGVector(dx: d.dx / length, dy: -d.dy / length)
-    }
-
-    /// Which way my dot pulls, in world space.
-    func pullDirectionWorld() -> CGVector? {
-        guard let me, me.slot >= 0, let meta else { return nil }
-        switch meta.mode {
-        case .linear:
-            switch me.team {
-            case .red: return CGVector(dx: -1, dy: 0)
-            case .blue: return CGVector(dx: 1, dy: 0)
-            case .none: return nil
-            }
-        case .circular:
-            return Layout.outward(slot: me.slot, count: meta.slotCount)
-        }
     }
 
     // MARK: - Per-frame
@@ -454,7 +416,7 @@ final class RoomSession {
         let now = CACurrentMediaTime()
 
         // 1. Yanks of the phone become tugs, scaled by how well they line up with the arrow.
-        if status == .playing, let dirW = pullDirectionWorld(), !amEliminated {
+        if status == .playing, amParticipating {
             let pullDir = pullDirectionScreen()
             for yank in motion.drainYanks() {
                 let along = yank.direction.dx * pullDir.dx + yank.direction.dy * pullDir.dy
@@ -466,13 +428,13 @@ final class RoomSession {
             _ = motion.drainYanks()
         }
         yankGlow = max(0, yankGlow - dt * 1.4)
+        predictX *= exp(-dt * 4.5)
         #if DEBUG
-        if debugAutoTug, status == .playing, amParticipating, !amEliminated,
-           now - lastTugAt > 0.45 { tug() }   // about as often as an eager bot
+        if debugAutoTug, status == .playing, amParticipating, now - lastTugAt > 0.45 { tug() }
         #endif
 
-        // 2. Send my input, throttled and only when it changed.
-        if status == .playing, amParticipating, !amEliminated,
+        // 2. Send my tug count, throttled, and only when it changed.
+        if status == .playing, amParticipating,
            now - lastInputSend >= GameConfig.inputSendInterval {
             let changed = lastSentInput.map { $0.tugs != myInput.tugs } ?? true
             if changed {
@@ -495,7 +457,7 @@ final class RoomSession {
                 // not zeroed, so their tug watermark survives until they are back.
                 let list = players.filter { $0.slot >= 0 }.compactMap { p -> EnginePlayer? in
                     guard let inp = p.id == myId ? myInput : inputs[p.id] else { return nil }
-                    return EnginePlayer(id: p.id, team: p.team, slot: p.slot, tugs: inp.tugs)
+                    return EnginePlayer(id: p.id, team: p.team, tugs: inp.tugs)
                 }
                 let outcome = e.step(dt: dt, players: list)
                 engine = e
@@ -512,120 +474,67 @@ final class RoomSession {
                 }
             }
         } else if let net = netState, status == .playing || status == .finished {
-            // Glide toward the host's state, extrapolated by its velocities so the rope
-            // keeps moving smoothly between updates.
+            // Glide toward the host's state, extrapolated by its velocity so the rope keeps
+            // moving smoothly between updates.
             let age = clamp(now - netReceivedAt, 0, 0.3)
             let k = 1 - exp(-dt * 12)
             display.x += (net.x + net.vx * age - display.x) * k
             display.vx = net.vx
-            display.holeR += (net.holeR - display.holeR) * k
-            var radii: [String: Double] = [:]
-            for (id, r) in net.radii {
-                let target = r + (net.radVel[id] ?? 0) * age
-                let current = display.radii[id] ?? target
-                radii[id] = current + (target - current) * k
-            }
-            display.radii = radii
-            display.radVel = net.radVel
-            display.elim = net.elim
             display.elapsed = net.elapsed
             display.seq = net.seq
         }
 
-        for id in display.elim.keys where elimSeen[id] == nil { elimSeen[id] = now }
-
         bots?.tick(now: now, playing: status == .playing)
-        updateCamera(meta: meta, dt: dt)
+        updateCamera(dt: dt)
         frame = makeFrame(meta: meta, now: now)
     }
 
     // MARK: - Camera
 
-    /// Keep my dot comfortably in view together with the centre line / hole.
-    private func updateCamera(meta: RoomMeta, dt: Double) {
+    /// Keep my dot comfortably in view together with the centre line.
+    private func updateCamera(dt: Double) {
         var target = CameraState()
         target.initialized = true
-        let w = viewport.width, h = viewport.height
-        let active = amParticipating && !amEliminated
-
-        switch meta.mode {
-        case .linear:
-            var mePos = CGPoint.zero
-            if active, let me { mePos = Layout.linearPosition(team: me.team, slot: me.slot, ropeX: display.x) }
-            let cx = mePos.x * 0.55
-            let half = max(abs(mePos.x - cx), abs(cx)) + 72
-            target.center = CGPoint(x: cx, y: 0)
-            target.zoom = clamp((w / 2 - 12) / half, 0.35, 1.25)
-            target.rotation = 0
-
-        case .circular:
-            let inner = display.holeR
-            let outer = GameConfig.outerRadius
-            if active, let me {
-                // Sit between the middle of the ledge and my dot, and frame both edges of
-                // the ledge, so the hole and the outer pit are always on screen.
-                let c = (GameConfig.bandMiddle(hole: inner) + display.radius(myId)) / 2
-                let half = max(c - inner, outer - c) + GameConfig.dotRadius + 12
-                let dir = Layout.outward(slot: me.slot, count: meta.slotCount)
-                target.center = CGPoint(x: dir.dx * c, y: dir.dy * c)
-                target.zoom = clamp((h / 2 - 14) / half, 0.2, 1.6)
-                // Rotate the world so my pulling direction points straight up.
-                target.rotation = -.pi / 2 - Layout.ringAngle(slot: me.slot, count: meta.slotCount)
-            } else {
-                target.center = .zero
-                target.zoom = clamp((min(w, h) / 2 - 12) / (outer + GameConfig.dotRadius), 0.15, 1.2)
-                target.rotation = camera.initialized ? camera.rotation : 0
-            }
+        let ropeX = display.x + predictX
+        var mePos = CGPoint.zero
+        if amParticipating, let me {
+            mePos = Layout.position(team: me.team, slot: me.slot, ropeX: ropeX)
         }
+        let centre = mePos.x * 0.55
+        let half = max(abs(mePos.x - centre), abs(centre)) + 90
+        target.center = CGPoint(x: centre, y: 0)
+        target.zoom = clamp((viewport.width / 2 - 16) / half, 0.35, 1.4)
+        target.rotation = 0
         camera.approach(target, dt: dt)
     }
 
     private func makeFrame(meta: RoomMeta, now: TimeInterval) -> RenderFrame {
         var f = RenderFrame()
-        f.mode = meta.mode
-        f.teamMode = meta.teamMode
+        let ropeX = display.x + predictX
         f.status = meta.status
-        f.ropeX = display.x
-        f.holeR = display.holeR
-        f.outerR = GameConfig.outerRadius
+        f.ropeX = ropeX
         f.myId = myId
-        f.myTeam = me?.team ?? Team.none
-        f.myColorIndex = me?.colorIndex ?? 0
+        f.myTeam = me?.team ?? .red
         f.amParticipating = amParticipating
-        f.amEliminated = amEliminated
-        f.myPullDirectionWorld = pullDirectionWorld()
+        f.pullDirectionWorld = pullDirectionWorld()
+        f.pullDirectionScreen = pullDirectionScreen()
         f.myYank = yankGlow
         f.tilt = motion.tilt
-        f.pullDirectionScreen = pullDirectionScreen()
         f.camera = camera
         if meta.status == .countdown, let startAt = meta.startAt {
             f.countdownSeconds = max(0, Int(ceil((startAt - serverNow) / 1000)))
         }
-        f.elapsed = display.elapsed
-        f.suddenDeath = meta.mode == .circular && display.elapsed > GameConfig.holeRushDelay
-        f.winner = meta.winner
+        f.winner = meta.winner.flatMap(Team.init(rawValue:))
         f.tugPulse = clamp(1 - (now - lastTugAt) / 0.35, 0, 1)
         f.isConnected = transport.isConnected
 
         var dots: [DotSprite] = []
         for p in players where p.slot >= 0 {
-            let pos: CGPoint
-            switch meta.mode {
-            case .linear: pos = Layout.linearPosition(team: p.team, slot: p.slot, ropeX: display.x)
-            case .circular: pos = Layout.circularPosition(slot: p.slot, count: meta.slotCount,
-                                                          radius: display.radius(p.id))
-            }
-            var progress = 0.0
-            if display.elim[p.id] != nil {
-                let since = elimSeen[p.id].map { now - $0 } ?? 1
-                progress = clamp(since / 0.7, 0, 1)
-            } else {
-                f.aliveTotal += 1
-                if p.team == .red { f.aliveRed += 1 } else if p.team == .blue { f.aliveBlue += 1 }
-            }
-            dots.append(DotSprite(id: p.id, slot: p.slot, position: pos, team: p.team, colorIndex: p.colorIndex,
-                                  initials: p.initials, name: p.name, isMe: p.id == myId,
-                                  elimProgress: progress))
+            if p.team == .red { f.redCount += 1 } else { f.blueCount += 1 }
+            dots.append(DotSprite(id: p.id,
+                                  position: Layout.position(team: p.team, slot: p.slot, ropeX: ropeX),
+                                  team: p.team, initials: p.initials, name: p.name,
+                                  isMe: p.id == myId))
         }
         f.dots = dots
         f.waitingCount = players.filter { $0.slot < 0 }.count

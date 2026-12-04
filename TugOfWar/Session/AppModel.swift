@@ -55,13 +55,13 @@ final class AppModel {
 
     #if DEBUG
     /// Debug hooks for driving the app from the command line. Either as launch arguments
-    /// (`--practice=circular,teams --bots=5`) or as environment variables, which is what
+    /// (`--practice=1 --bots=5`) or as environment variables, which is what
     /// `simctl launch` can pass (`SIMCTL_CHILD_TUG_ROOM=TEST,linear`).
     ///
-    ///   TUG_PRACTICE=mode[,teamMode]  offline round against bots
-    ///   TUG_ROOM=CODE[,mode[,teamMode]]  online room with a fixed code: the first phone to
-    ///                                    launch creates it, the rest join it. Lets several
-    ///                                    simulators meet in one room with no typing.
+    ///   TUG_PRACTICE=1  offline round against bots
+    ///   TUG_ROOM=CODE   online room with a fixed code: the first phone to launch creates it,
+    ///                   the rest join it. Lets several simulators meet in one room with no
+    ///                   typing.
     ///   TUG_BOTS=n  TUG_NAME=text  TUG_AUTOSTART=1  TUG_AUTOTUG=1
     private func applyLaunchArguments() async {
         let env = ProcessInfo.processInfo.environment
@@ -78,17 +78,12 @@ final class AppModel {
         }
         if let name = value("--name="), !name.isEmpty { profile.name = name }
 
-        if let spec = value("--practice=") {
-            let parts = spec.split(separator: ",").map(String.init)
-            await startPractice(mode: GameMode(rawValue: parts.first ?? "") ?? .linear,
-                                teamMode: TeamMode(rawValue: parts.dropFirst().first ?? "") ?? .teams,
-                                bots: Int(value("--bots=") ?? "") ?? 3)
+        if value("--practice=") != nil {
+            await startPractice(bots: Int(value("--bots=") ?? "") ?? 3)
         } else if let spec = value("--room=") {
-            let parts = spec.split(separator: ",").map(String.init)
-            guard let code = RoomCode.normalize(parts.first ?? "") else { return }
-            await enterFixedRoom(code: code,
-                                 mode: GameMode(rawValue: parts.dropFirst().first ?? "") ?? .linear,
-                                 teamMode: TeamMode(rawValue: parts.dropFirst(2).first ?? "") ?? .teams)
+            guard let code = RoomCode.normalize(spec.split(separator: ",").first.map(String.init) ?? "")
+            else { return }
+            await enterFixedRoom(code: code)
         } else {
             return
         }
@@ -101,13 +96,13 @@ final class AppModel {
     }
 
     /// Join the room with this exact code, creating it if nobody has yet.
-    private func enterFixedRoom(code: String, mode: GameMode, teamMode: TeamMode) async {
+    private func enterFixedRoom(code: String) async {
         guard let transport, !busy else { return }
         busy = true
         defer { busy = false }
         let s = RoomSession(code: code, transport: transport, profile: profile, isPractice: false)
         if await transport.read(RoomPaths.meta(code)) == nil {
-            await s.create(mode: mode, teamMode: teamMode)
+            await s.create()
         } else {
             do { try await s.join() } catch { errorMessage = error.localizedDescription; return }
         }
@@ -133,7 +128,7 @@ final class AppModel {
         }
     }
 
-    func createRoom(mode: GameMode, teamMode: TeamMode) async {
+    func createRoom() async {
         guard let transport else { reportOffline(); return }
         guard !busy else { return }
         busy = true
@@ -144,7 +139,7 @@ final class AppModel {
             code = RoomCode.random()
         }
         let s = RoomSession(code: code, transport: transport, profile: profile, isPractice: false)
-        await s.create(mode: mode, teamMode: teamMode)
+        await s.create()
         session?.leave()
         session = s
     }
@@ -168,10 +163,10 @@ final class AppModel {
         }
     }
 
-    func startPractice(mode: GameMode, teamMode: TeamMode, bots: Int) async {
+    func startPractice(bots: Int) async {
         let t = LocalTransport()
         let s = RoomSession(code: "SOLO", transport: t, profile: profile, isPractice: true)
-        await s.create(mode: mode, teamMode: teamMode)
+        await s.create()
         s.addBots(count: bots)
         session?.leave()
         session = s

@@ -13,8 +13,9 @@ struct Yank {
 /// Reads the phone as a spirit level and fires a yank when the level is flicked *outward*.
 ///
 /// `tilt` is where the level sits: (0, 0) is the neutral you calibrated, and the dot moves
-/// the way the phone is tipped, like a ball on a tray. Tipping the right edge down moves it
-/// toward the right of the screen, whichever way the phone is turned.
+/// toward the edge you *lift*, the way the bubble in a spirit level does. Lifting the right
+/// edge moves it toward the right of the screen, whichever way the phone is turned, because
+/// lifting an edge is how you yank the rope that way.
 ///
 /// The gesture is one hand holding its end still while the other lifts and swings across, so
 /// what matters is how fast the level leaves the middle, not how far the phone travelled.
@@ -38,11 +39,11 @@ final class MotionInput {
 
     /// How fast the level has to leave the middle to count, in level-widths per second.
     /// One level-width is the sine of the tilt angle, so 1.0 is a 90° flick.
-    static let threshold = 1.1
+    static let threshold = 0.75
     /// At this much it counts as a full-strength yank.
-    static let fullStrength = 4.0
+    static let fullStrength = 2.8
     /// A flick accelerates then slows; this keeps one from counting twice.
-    static let refractory = 0.22
+    static let refractory = 0.16
 
     func start() {
         refreshOrientation()
@@ -84,7 +85,8 @@ final class MotionInput {
         refreshOrientation()
         let previous = tilt
         let now = CACurrentMediaTime()
-        let here = toScreen(CGVector(dx: gx - neutral.dx, dy: gy - neutral.dy))
+        // Negated: gravity leans toward the edge that dips, the bubble toward the one that lifts.
+        let here = toScreen(CGVector(dx: neutral.dx - gx, dy: neutral.dy - gy))
         tilt = here
 
         let radius = hypot(here.dx, here.dy)

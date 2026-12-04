@@ -6,15 +6,6 @@ struct LobbyView: View {
     @State private var nfc = NFCService()
     @State private var copied = false
 
-    private var reds: [PlayerRecord] { session.players.filter { $0.team == .red } }
-    private var blues: [PlayerRecord] { session.players.filter { $0.team == .blue } }
-
-    private var arenaName: String {
-        session.mode == .circular
-            ? "\(session.mode.title) · \(session.meta?.teamMode.title ?? "")"
-            : session.mode.title
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -24,7 +15,7 @@ struct LobbyView: View {
                             .font(.system(.largeTitle, design: .monospaced, weight: .semibold))
                             .kerning(6)
                             .textSelection(.enabled)
-                        Text(arenaName)
+                        Text("Team Linear")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -62,27 +53,13 @@ struct LobbyView: View {
                     }
                 }
 
-                if session.mode == .linear {
-                    Section("Red · \(reds.count)") { ForEach(reds, content: row) }
-                    Section("Blue · \(blues.count)") { ForEach(blues, content: row) }
-                } else {
-                    Section {
-                        ForEach(session.players, content: row)
-                    } header: {
-                        Text("Players · \(session.players.count)")
-                    } footer: {
-                        Text(session.meta?.teamMode == .teams
-                             ? "Teams and seats are drawn randomly when the round starts."
-                             : "Seats are drawn randomly when the round starts.")
-                    }
-                }
+                Section("Red · \(session.reds.count)") { ForEach(session.reds, content: row) }
+                Section("Blue · \(session.blues.count)") { ForEach(session.blues, content: row) }
 
-                if session.mode == .linear {
-                    Section {
-                        Button("Switch My Team") { session.switchTeam() }
-                        if session.isHost {
-                            Button("Split Teams Randomly") { session.shuffleTeams() }
-                        }
+                Section {
+                    Button("Switch My Team") { session.switchTeam() }
+                    if session.isHost {
+                        Button("Split Teams Randomly") { session.shuffleTeams() }
                     }
                 }
 
@@ -131,8 +108,8 @@ struct LobbyView: View {
 
     private func row(_ p: PlayerRecord) -> some View {
         HStack(spacing: 12) {
-            PlayerDotView(color: Palette.color(team: p.team, colorIndex: p.colorIndex),
-                          initials: p.initials, image: session.avatars[p.id], size: 36)
+            PlayerDotView(color: Palette.color(p.team), initials: p.initials,
+                          image: session.avatars[p.id], size: 36)
             Text(p.name)
             Spacer()
             if p.id == session.myId {

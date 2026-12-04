@@ -5,38 +5,8 @@ struct ResultsView: View {
     let session: RoomSession
     @Environment(AppModel.self) private var app
 
-    private var winner: String? { session.meta?.winner }
-
-    private var iWon: Bool {
-        guard let winner, let me = session.me else { return false }
-        return winner == me.id || (me.team != .none && winner == me.team.rawValue)
-    }
-
-    private var title: String {
-        switch winner {
-        case "red": return "Red Wins"
-        case "blue": return "Blue Wins"
-        case "draw", nil: return "Draw"
-        case let id?: return "\(session.player(id)?.name ?? "Someone") Wins"
-        }
-    }
-
-    private var subtitle: String {
-        if !session.amParticipating { return "You are in the next round." }
-        if winner == "draw" { return "Everyone fell in." }
-        return iWon ? "Nice pull." : "Better luck next round."
-    }
-
-    private var accent: Color {
-        switch winner {
-        case "red": return Palette.red
-        case "blue": return Palette.blue
-        case "draw", nil: return .secondary
-        case let id?:
-            guard let p = session.player(id) else { return .accentColor }
-            return Palette.color(team: p.team, colorIndex: p.colorIndex)
-        }
-    }
+    private var winner: Team? { session.meta?.winner.flatMap(Team.init(rawValue:)) }
+    private var iWon: Bool { winner != nil && winner == session.me?.team }
 
     var body: some View {
         NavigationStack {
@@ -44,12 +14,14 @@ struct ResultsView: View {
                 Spacer(minLength: 0)
                 Image(systemName: iWon ? "trophy.fill" : "flag.checkered")
                     .font(.system(size: 48))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(winner.map(Palette.color) ?? .secondary)
                     .symbolRenderingMode(.hierarchical)
                 VStack(spacing: 4) {
-                    Text(title)
+                    Text(winner.map { "\($0.title) Wins" } ?? "Round Over")
                         .font(.largeTitle.bold())
-                    Text(subtitle)
+                    Text(session.amParticipating
+                         ? (iWon ? "Nice pull." : "Better luck next round.")
+                         : "You are in the next round.")
                         .font(.body)
                         .foregroundStyle(.secondary)
                 }
@@ -60,9 +32,7 @@ struct ResultsView: View {
                         Button {
                             session.startRound()
                         } label: {
-                            Text("Play Again")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
+                            Text("Play Again").font(.headline).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)

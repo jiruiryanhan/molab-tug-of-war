@@ -7,8 +7,8 @@ struct GameView: View {
     @State private var dragFired = 0
 
     private var frame: RenderFrame { session.frame }
-    private var myColor: Color { Palette.color(team: frame.myTeam, colorIndex: frame.myColorIndex) }
-    private var canTug: Bool { frame.status == .playing && frame.amParticipating && !frame.amEliminated }
+    private var myColor: Color { Palette.color(frame.myTeam) }
+    private var canTug: Bool { frame.status == .playing && frame.amParticipating }
     /// Landscape on an iPhone: keep the bars thin so the field gets the height.
     private var compact: Bool { verticalSizeClass == .compact }
     /// The level is only useful where there is a motion sensor. TUG_LEVEL=1 forces it on in
@@ -24,11 +24,7 @@ struct GameView: View {
     var body: some View {
         NavigationStack {
             field
-                .background {
-                    // In the ring arena the pit runs to the edges, behind the bars.
-                    (frame.mode == .circular ? Color.black : Color(.systemBackground))
-                        .ignoresSafeArea()
-                }
+                .background { Color(.systemBackground).ignoresSafeArea() }
                 .safeAreaInset(edge: .top, spacing: 0) { statusBar }
                 .safeAreaInset(edge: .bottom, spacing: 0) { controlBar }
                 .navigationBarTitleDisplayMode(.inline)
@@ -37,16 +33,9 @@ struct GameView: View {
                         Button("Leave") { app.leaveRoom() }
                     }
                     ToolbarItem(placement: .principal) {
-                        VStack(spacing: 0) {
-                            Text(session.isPractice ? "Practice" : session.code)
-                                .font(.headline)
-                                .monospaced(!session.isPractice)
-                            Text(frame.mode == .circular
-                                 ? "\(frame.mode.title) · \(frame.teamMode.title)"
-                                 : frame.mode.title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(session.isPractice ? "Practice" : session.code)
+                            .font(.headline)
+                            .monospaced(!session.isPractice)
                     }
                     ToolbarItem(placement: .topBarTrailing) { score }
                 }
@@ -89,8 +78,7 @@ struct GameView: View {
     }
 
     private func handleDrag(_ v: DragGesture.Value) {
-        guard let dirW = frame.myPullDirectionWorld else { return }
-        let d = frame.camera.toScreen(direction: dirW)
+        let d = frame.camera.toScreen(direction: frame.pullDirectionWorld)
         let proj = Double(v.translation.width) * d.dx + Double(v.translation.height) * d.dy
         let fired = Int(floor(proj / 60))
         if fired > dragFired {
@@ -101,66 +89,49 @@ struct GameView: View {
 
     // MARK: - Bars
 
-    @ViewBuilder
     private var score: some View {
-        if frame.mode == .circular && frame.teamMode == .individual {
-            Text("\(frame.aliveTotal) left")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-        } else {
-            HStack(spacing: 4) {
-                Text("\(frame.aliveRed)").foregroundStyle(Palette.red)
-                Text("–").foregroundStyle(.secondary)
-                Text("\(frame.aliveBlue)").foregroundStyle(Palette.blue)
-            }
-            .font(.subheadline.monospacedDigit().weight(.semibold))
-            .accessibilityLabel("Red \(frame.aliveRed), blue \(frame.aliveBlue)")
+        HStack(spacing: 4) {
+            Text("\(frame.redCount)").foregroundStyle(Palette.red)
+            Text("v").foregroundStyle(.secondary)
+            Text("\(frame.blueCount)").foregroundStyle(Palette.blue)
         }
+        .font(.subheadline.monospacedDigit().weight(.semibold))
+        .accessibilityLabel("Red \(frame.redCount), blue \(frame.blueCount)")
     }
 
     @ViewBuilder
     private var statusBar: some View {
         let message = statusMessage
-        if frame.mode == .linear || message != nil {
-            VStack(spacing: 4) {
-                if frame.mode == .linear {
-                    Gauge(value: clamp(frame.ropeX / GameConfig.goalDistance, -1, 1), in: -1...1) {
-                        Text("Rope")
-                    } currentValueLabel: {
-                        EmptyView()
-                    } minimumValueLabel: {
-                        Text("RED").font(.caption2).foregroundStyle(Palette.red)
-                    } maximumValueLabel: {
-                        Text("BLUE").font(.caption2).foregroundStyle(Palette.blue)
-                    }
-                    .gaugeStyle(.accessoryLinear)
-                    .tint(Gradient(colors: [Palette.red, Palette.blue]))
-                }
-                if let message {
-                    Label(message.text, systemImage: message.symbol)
-                        .font(.caption)
-                        .foregroundStyle(message.tint)
-                }
+        VStack(spacing: 4) {
+            Gauge(value: clamp(frame.ropeX / GameConfig.goalDistance, -1, 1), in: -1...1) {
+                Text("Rope")
+            } currentValueLabel: {
+                EmptyView()
+            } minimumValueLabel: {
+                Text("RED").font(.caption2).foregroundStyle(Palette.red)
+            } maximumValueLabel: {
+                Text("BLUE").font(.caption2).foregroundStyle(Palette.blue)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity)
-            .background(.bar)
+            .gaugeStyle(.accessoryLinear)
+            .tint(Gradient(colors: [Palette.red, Palette.blue]))
+            if let message {
+                Label(message.text, systemImage: message.symbol)
+                    .font(.caption)
+                    .foregroundStyle(message.tint)
+            }
         }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
     }
 
     private var statusMessage: (text: String, symbol: String, tint: Color)? {
         if !frame.isConnected {
             return ("Reconnecting…", "wifi.exclamationmark", .orange)
         }
-        if frame.suddenDeath && frame.status == .playing {
-            return ("Sudden death — the hole is growing fast", "exclamationmark.triangle.fill", .orange)
-        }
         if !frame.amParticipating {
             return ("You are in the next round", "hourglass", .secondary)
-        }
-        if frame.amEliminated && frame.status == .playing {
-            return ("You are out. Watching the rest.", "arrow.down.circle", .secondary)
         }
         if frame.waitingCount > 0 {
             return ("\(frame.waitingCount) waiting for the next round", "person.badge.clock", .secondary)
@@ -186,7 +157,7 @@ struct GameView: View {
                     }
                     tugButton
                     Text(session.motion.isAvailable
-                         ? "Hold one end still, lift the other and swing it toward the arrow. Coming back does nothing."
+                         ? "Lift your end and flick it toward the arrow. Coming back does nothing."
                          : "Swipe toward the arrow, tap the field, or press TUG!")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -246,11 +217,11 @@ struct GameView: View {
         .tint(myColor)
         .disabled(!canTug)
     }
-
 }
 
-/// A spirit level. The dot shows which way the phone is tipped, the ring marks the way to
-/// yank: flick the dot outward past the ring and it counts; letting it fall back does not.
+/// A spirit level. The dot shows which way your end of the rope is lifted, the mark on the
+/// rim shows the way to yank: flick the dot outward toward it and it counts; letting it fall
+/// back does not.
 struct LevelView: View {
     var tilt: CGVector            // screen axes, y up
     var target: CGVector          // unit, screen axes, y up

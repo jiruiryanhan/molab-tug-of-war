@@ -4,7 +4,6 @@ import PhotosUI
 struct HomeView: View {
     @Environment(AppModel.self) private var app
     @State private var codeText = ""
-    @State private var showCreate = false
     @State private var showPractice = false
     @State private var nfc = NFCService()
 
@@ -17,7 +16,7 @@ struct HomeView: View {
 
                 Section {
                     Button {
-                        showCreate = true
+                        Task { await app.createRoom() }
                     } label: {
                         Label("Create a Room", systemImage: "plus")
                     }
@@ -66,21 +65,19 @@ struct HomeView: View {
                 }
 
                 Section("How to Play") {
-                    Label("Yank the phone toward the TUG! arrow. Short and sharp, again and again — holding it at an angle does nothing.",
+                    Label("Two teams on one rope. Pull the knot past your goal line.",
+                          systemImage: "arrow.left.and.right")
+                    Label("Lift your end of the phone and flick it toward the TUG! arrow. Short and sharp, again and again — holding it at an angle does nothing.",
                           systemImage: "iphone.gen3.radiowaves.left.and.right")
                     Label("No room to swing? Swipe toward the arrow, tap the field, or press TUG!",
                           systemImage: "hand.draw")
-                    Label("Team Linear: pull the knot past your goal line.",
-                          systemImage: "arrow.left.and.right")
-                    Label("Circular: whoever is dragged into the hole is out. Last one standing wins.",
-                          systemImage: "circle.dashed")
+                    Label("Rounds are played in landscape.", systemImage: "rotate.right")
                 }
                 .font(.subheadline)
             }
             .navigationTitle("Tug of War")
         }
-        .sheet(isPresented: $showCreate) { NewRoomView(practice: false) }
-        .sheet(isPresented: $showPractice) { NewRoomView(practice: true) }
+        .sheet(isPresented: $showPractice) { PracticeView() }
         .alert("Can’t Join", isPresented: Binding(get: { app.errorMessage != nil },
                                                   set: { if !$0 { app.errorMessage = nil } })) {
             Button("OK") { app.errorMessage = nil }
@@ -114,7 +111,7 @@ struct HomeView: View {
     }
 }
 
-/// Name, photo and tilt preference, stored on this phone.
+/// Name and photo, stored on this phone.
 struct ProfileSection: View {
     @Environment(AppModel.self) private var app
     @State private var pickerItem: PhotosPickerItem?
@@ -152,77 +149,37 @@ struct ProfileSection: View {
     }
 }
 
-/// Create an online room, or start an offline practice round.
-struct NewRoomView: View {
-    let practice: Bool
+/// Start an offline round against bots.
+struct PracticeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var mode: GameMode = .linear
-    @State private var teamMode: TeamMode = .teams
     @State private var bots = 3
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Arena", selection: $mode) {
-                        ForEach(GameMode.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    Text("Arena")
+                    Stepper("Bots: \(bots)", value: $bots, in: 1...9)
                 } footer: {
-                    Text(mode.subtitle)
-                }
-
-                Section {
-                    if mode == .circular {
-                        Picker("Teams", selection: $teamMode) {
-                            ForEach(TeamMode.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    if practice {
-                        Stepper("Bots: \(bots)", value: $bots, in: 1...9)
-                    }
-                } header: {
-                    Text("Players")
-                } footer: {
-                    Text(playersFooter)
+                    Text("They are split between the two teams, so half of them pull with you.")
                 }
             }
-            .navigationTitle(practice ? "Practice" : "New Room")
+            .navigationTitle("Practice")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(practice ? "Start" : "Create") {
+                    Button("Start") {
                         Task {
-                            if practice {
-                                await app.startPractice(mode: mode, teamMode: teamMode, bots: bots)
-                            } else {
-                                await app.createRoom(mode: mode, teamMode: teamMode)
-                            }
+                            await app.startPractice(bots: bots)
                             dismiss()
                         }
                     }
                     .disabled(app.busy)
                 }
             }
-        }
-    }
-
-    private var playersFooter: String {
-        switch mode {
-        case .linear:
-            return "Players pick a side in the lobby, or the host splits everyone randomly."
-        case .circular:
-            return teamMode == .teams
-                ? "Teams and seats around the ring are drawn randomly when the round starts."
-                : "Everyone for themselves. Seats are drawn randomly when the round starts."
         }
     }
 }

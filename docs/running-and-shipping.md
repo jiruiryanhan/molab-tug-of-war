@@ -96,7 +96,7 @@ set, and an unsigned Release archive for `generic/platform=iOS` has been verifie
 ```
 Practice with Bots works offline. For online play, two phones: one taps Create a Room,
 the other types the 4-letter code or opens the AirDropped link. Rounds are played in
-landscape. Tilt the phone toward the TUG! arrow to pull; swipe or tap for a burst.
-Team Linear: pull the knot past your goal line. Circular: a ring-shaped ledge with a
-growing hole in the middle and a pit outside - go over either edge and you are out.
+landscape. Two teams on one rope: pull the knot past your goal line. Lift your end of the
+phone and flick it toward the TUG! arrow, again and again; holding it at an angle does
+nothing. Swipe or tap works too.
 ```

@@ -7,11 +7,7 @@ button when there is no room to swing. Every player is a round dot with a colour
 (or initials) in the middle. The camera stays on *you* but always keeps the centre line or
 the hole in view, panning and zooming smoothly as the rope moves.
 
-Two arenas:
-
-| Team Linear | Circular |
-|---|---|
-| Two teams on one rope. Pull the knot past your goal line. Players pick a team in the lobby, or the host splits everyone randomly. | Tug of war on a ring-shaped ledge: a hole in the middle that keeps growing, and a pit outside. Everyone holds one rope, so the ground you win is ground somebody else loses. Go over either edge and you are out. Two randomly seated teams or free-for-all; last one standing wins. |
+One arena: two teams on one rope. Pull the knot past your goal line and you win.
 
 Join a room three ways: **type the 4-letter code**, **open an AirDropped link**
 (`tugofwar://join/ABCD`, the app's own URL scheme), or **tap an NFC tag** that the host
@@ -111,39 +107,27 @@ Everything for a room lives under `tug/rooms/{CODE}` in Realtime Database:
 
 ## Physics and camera
 
-* The rope only moves on tugs. Each one adds `55 pt/s` of velocity and the rope has friction
-  (velocity decays 1.8/s), so the knot surges and settles rather than gliding. More players
-  pulling = more force, like real tug of war; the lobby keeps teams balanced.
-* Linear: the knot wins at ±250 pt.
-* Circular: everyone stands on a ring-shaped ledge and holds one shared rope, so the rope is
-  a zero-sum budget. You move outward while you pull harder than the average of everyone
-  still standing, and inward while you pull less. Cross the inner edge and the hole swallows
-  you; cross the outer edge and you drop off the ledge. Only your distance from the middle
-  changes, so the arena never drifts off screen. The hole grows from five seconds in, and
-  much faster after thirty, so the ledge keeps narrowing and a round always ends. The rope
-  drawn through the players visibly caves in wherever somebody is losing ground.
-  All constants live in `Engine/GameConfig.swift`.
-* Yanks: `CMDeviceMotion.userAcceleration` already has gravity removed, so it measures how
-  hard the phone was *moved*, not how it is held. A movement of at least 0.85 g in the plane
-  of the screen fires a yank, with a 0.22 s refractory so one pull cannot count twice. Its
-  direction is rotated from device axes into screen axes for the current orientation, and
-  the component along the arrow decides the impulse: a full-strength yank straight along the
-  arrow is worth two tugs, a weak or crooked one is worth one, and yanking sideways or
-  backwards is worth nothing. Every input source shares one 0.14 s cooldown, so the button
-  cannot out-spam a yank. See [docs/tilt-yank.md](docs/tilt-yank.md).
-* Camera: in Linear the centre sits 55 % of the way from the centre line to your dot. In
-  Circular the world rotates so your pulling direction is straight up, the hole sits below
-  you and the outer pit above, and the zoom frames both edges of the ledge, so the view
-  tightens as the hole grows. Position, zoom and rotation ease exponentially toward their
-  targets every frame, so the view never jumps.
+* The rope only moves on tugs. Each one adds `75 pt/s` of velocity toward that team's goal
+  and the rope has friction (velocity decays 2.4/s), so the knot surges on a pull and
+  settles between them. More players pulling = more force, like real tug of war; the lobby
+  keeps teams balanced. The knot wins at ±250 pt. Constants live in
+  `Engine/GameConfig.swift`.
+* Yanks: the phone is read as a spirit level. `MotionInput.tilt` is where the level sits —
+  `(0, 0)` is the neutral captured at the countdown, and the dot moves toward the edge you
+  *lift*. A yank fires when the level leaves the middle fast enough; coming back moves it
+  *toward* the middle and fires nothing, which is how the recovery is told apart from the
+  pull. The direction is rotated into screen axes for the current orientation and projected
+  onto the TUG! arrow. See [docs/tilt-yank.md](docs/tilt-yank.md).
+* Every source of tugs — yank, swipe, tap, button — goes through one 0.10 s cooldown, so the
+  button cannot out-spam a yank.
+* A phone that is not the host applies its own tugs locally the moment you make them and
+  lets the host's state pull the rope back to the truth, so your own pull never waits for a
+  round trip.
+* Camera: the centre sits 55 % of the way from the centre line to your dot, and the zoom
+  keeps both in view. Position and zoom ease exponentially toward their targets every frame,
+  so the view never jumps.
 * Rounds are played in landscape. The game screen asks iOS for a landscape interface while
-  it is on screen and releases it again on the way out; the tilt input is rotated into
-  screen axes, so "tilt toward the arrow" holds however the phone is turned.
-
-## Demo
-
-`docs/demo/circular-ring.mp4` and `docs/demo/linear-rope.mp4` are landscape screen
-recordings of both arenas running against bots.
+  it is on screen and releases it again on the way out.
 
 ## Status
 

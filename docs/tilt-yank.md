@@ -17,9 +17,10 @@ tilt again, but reads the *flick*, not the pose.
 ## The level
 
 Think of the phone as a spirit level with a ball on it. `MotionInput.tilt` is where that
-ball sits: `(0, 0)` is the neutral you calibrated, and it rolls the way the phone is tipped.
-It comes straight from the in-plane part of gravity, `(g.x, g.y)`, minus the neutral, so its
-magnitude is the sine of the angle away from neutral — a 25° tip puts it about 0.42 out.
+ball sits: `(0, 0)` is the neutral you calibrated, and it moves toward the edge you *lift*, the way the bubble in a spirit level does, because
+lifting your end is how you pull the rope that way. It is the in-plane part of gravity,
+`(g.x, g.y)`, negated and measured from the neutral, so its magnitude is the sine of the
+angle away from neutral — a 25° tip puts it about 0.42 out.
 The vector is rotated from device axes into screen axes for the current interface
 orientation, so the level reads the same with the phone turned either way in landscape.
 
@@ -41,7 +42,7 @@ and you can settle back at your own pace between pulls. Swinging all the way thr
 far side does fire again once the ball passes the middle and starts moving out the other
 way, which is right: that is a second yank.
 
-A yank needs `outward` of at least 1.1 level-widths per second, with a 0.22 s refractory so
+A yank needs `outward` of at least 0.75 level-widths per second, with a 0.16 s refractory so
 one flick — which accelerates then slows — cannot count twice.
 
 ## What a yank is worth
@@ -54,12 +55,13 @@ arrow is nothing. Strength scales from the threshold up to 4.0 level-widths per 
 from the wire. `GameEngine.consumeTugs` turns each new tug into an impulse, so both arenas
 run on impulses only:
 
-* **Team Linear** adds `tugImpulse` of velocity per tug toward that team's goal.
-* **Circular** drives radial motion by `tugs[i] − meanTug`, each player against the average
-  of everyone still standing, with `radialTug` at 42 now that it is the only driver.
+Each tug adds `tugImpulse` of velocity toward that team's goal, and friction of 2.4/s pulls
+it back down, so a pull reads as a surge rather than a drift.
 
 Every source of tugs — yank, swipe, tap, button — goes through `RoomSession.tug(_:)`, which
-holds a single 0.14 s cooldown, so the button cannot out-spam a yank.
+holds a single 0.10 s cooldown, so the button cannot out-spam a yank. A phone that is not
+the host also applies its own tug locally straight away and lets the host's state pull the
+rope back to the truth, so your own pull never waits for a round trip.
 
 ## On screen
 
@@ -68,10 +70,10 @@ rim for the way to yank, and the bar beside it spikes on every tug and fades. Be
 you can see whether a flick registered and whether it was aimed well. Each tug also fires
 haptics.
 
-The bots yank too: how eager each one is sets the gap between its tugs, 0.34 s when it is
-hugging the hole and 1.5 s when it is near the outer edge.
+The bots yank too, in bursts: each picks how keen it is for a few seconds at a time, and
+that sets the gap between its tugs, between 0.3 s and 1.3 s.
 
 ## Numbers to tune on a real phone
 
-In `MotionInput`: `threshold` (1.1), `fullStrength` (4.0), `refractory` (0.22 s). In
-`GameConfig`: `tugImpulse` (55), `radialTug` (42), `tugCooldown` (0.14 s), `maxYankTugs` (2).
+In `MotionInput`: `threshold` (0.75), `fullStrength` (2.8), `refractory` (0.16 s). In
+`GameConfig`: `tugImpulse` (75), `damping` (2.4), `tugCooldown` (0.10 s), `maxYankTugs` (2).
