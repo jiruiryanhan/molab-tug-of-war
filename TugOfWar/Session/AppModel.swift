@@ -54,26 +54,65 @@ final class AppModel {
     }
 
     #if DEBUG
-    /// Debug/demo hooks, e.g. `--practice=circular,individual --bots=5 --autostart --autotug`.
+    /// Debug hooks for driving the app from the command line. Either as launch arguments
+    /// (`--practice=circular,teams --bots=5`) or as environment variables, which is what
+    /// `simctl launch` can pass (`SIMCTL_CHILD_TUG_ROOM=TEST,linear`).
+    ///
+    ///   TUG_PRACTICE=mode[,teamMode]  offline round against bots
+    ///   TUG_ROOM=CODE[,mode[,teamMode]]  online room with a fixed code: the first phone to
+    ///                                    launch creates it, the rest join it. Lets several
+    ///                                    simulators meet in one room with no typing.
+    ///   TUG_BOTS=n  TUG_NAME=text  TUG_AUTOSTART=1  TUG_AUTOTUG=1
     private func applyLaunchArguments() async {
-        // Also readable from the environment (`SIMCTL_CHILD_TUG_PRACTICE=circular,teams` with simctl).
         let env = ProcessInfo.processInfo.environment
         var args = ProcessInfo.processInfo.arguments
-        if let v = env["TUG_PRACTICE"] { args.append("--practice=" + v) }
-        if let v = env["TUG_BOTS"] { args.append("--bots=" + v) }
+        for (key, flag) in [("TUG_PRACTICE", "--practice="), ("TUG_BOTS", "--bots="),
+                            ("TUG_ROOM", "--room="), ("TUG_NAME", "--name=")] {
+            if let v = env[key] { args.append(flag + v) }
+        }
         if env["TUG_AUTOSTART"] != nil { args.append("--autostart") }
         if env["TUG_AUTOTUG"] != nil { args.append("--autotug") }
-        guard let spec = args.first(where: { $0.hasPrefix("--practice=") }) else { return }
-        let parts = spec.dropFirst("--practice=".count).split(separator: ",").map(String.init)
-        let mode = GameMode(rawValue: parts.first ?? "") ?? .linear
-        let teamMode = TeamMode(rawValue: parts.dropFirst().first ?? "") ?? .teams
-        let bots = Int(args.first(where: { $0.hasPrefix("--bots=") })?.dropFirst("--bots=".count) ?? "") ?? 3
-        await startPractice(mode: mode, teamMode: teamMode, bots: bots)
+
+        func value(_ prefix: String) -> String? {
+            args.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        }
+        if let name = value("--name="), !name.isEmpty { profile.name = name }
+
+        if let spec = value("--practice=") {
+            let parts = spec.split(separator: ",").map(String.init)
+            await startPractice(mode: GameMode(rawValue: parts.first ?? "") ?? .linear,
+                                teamMode: TeamMode(rawValue: parts.dropFirst().first ?? "") ?? .teams,
+                                bots: Int(value("--bots=") ?? "") ?? 3)
+        } else if let spec = value("--room=") {
+            let parts = spec.split(separator: ",").map(String.init)
+            guard let code = RoomCode.normalize(parts.first ?? "") else { return }
+            await enterFixedRoom(code: code,
+                                 mode: GameMode(rawValue: parts.dropFirst().first ?? "") ?? .linear,
+                                 teamMode: TeamMode(rawValue: parts.dropFirst(2).first ?? "") ?? .teams)
+        } else {
+            return
+        }
+
         session?.debugAutoTug = args.contains("--autotug")
         if args.contains("--autostart") {
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(2))
             session?.startRound()
         }
+    }
+
+    /// Join the room with this exact code, creating it if nobody has yet.
+    private func enterFixedRoom(code: String, mode: GameMode, teamMode: TeamMode) async {
+        guard let transport, !busy else { return }
+        busy = true
+        defer { busy = false }
+        let s = RoomSession(code: code, transport: transport, profile: profile, isPractice: false)
+        if await transport.read(RoomPaths.meta(code)) == nil {
+            await s.create(mode: mode, teamMode: teamMode)
+        } else {
+            do { try await s.join() } catch { errorMessage = error.localizedDescription; return }
+        }
+        session?.leave()
+        session = s
     }
     #endif
 
