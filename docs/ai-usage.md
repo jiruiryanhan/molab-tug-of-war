@@ -188,3 +188,44 @@ over either edge puts you out.)
   Firebase config file. The landscape tilt mapping in particular has not been felt on a
   real device.
 
+## Session 4 — 3 Dec 2026
+
+### My prompt (in substance)
+
+Asked where the project stood, said it had to be finished that night for a hand-in the next
+day with a TestFlight build, then worked through the account problems with Claude:
+"Only apple can do?", "Firebase 坏掉了，登录不进去", "没关系，我可以换账号",
+"替我勾", "你可以进了", and, on the orientation work from the previous session,
+"我要的不是让你一直保持在这个状态下：而是在进入游戏的时候，它自动切到横屏；退出来的时候是竖屏的正常状态".
+
+### What the AI produced
+
+* **Fixed the orientation bug it had introduced**: leaving a round still allowed landscape,
+  so the phone stayed sideways. Menus are portrait-only now, and the game screen switches
+  to landscape on the way in and back on the way out. Verified in the simulator by entering
+  a round and pressing Leave.
+* **Turned NFC off by default.** A free Personal Team cannot use NFC Tag Reading, and on a
+  paid team the App ID needs that capability, which is one more way signing can fail. The
+  entitlement file ships empty, with the NFC version kept at
+  `docs/TugOfWar-with-NFC.entitlements`.
+* **Prepared the project for distribution**: display name, `ITSAppUsesNonExemptEncryption`,
+  and a verified unsigned Release archive for a real device.
+* **Recorded demo videos** of both arenas in the simulator, in landscape, so the project can
+  be shown without a signed build (`docs/demo/`).
+* **Set up Firebase end to end** by driving the browser: created the project, registered the
+  iOS app against the exact bundle ID, enabled anonymous sign-in, created the Realtime
+  Database, published the room rules, and downloaded the config file into the project.
+  Verified by creating a real online room from the simulator.
+* **Diagnosed the two account walls**, neither of which was in the code: NYU's Google Cloud
+  organization refuses student project creation, and the Apple developer account was stuck
+  on an unsigned Program License Agreement with a payment method that would not save. The
+  Apple side cleared after the agreement was accepted; the forum threads from November 2026
+  showing the same failures are cited in `docs/running-and-shipping.md`.
+
+### What was verified
+
+* The app builds, runs in the simulator, and now reports "Signed in anonymously"; creating
+  a room writes to and reads back from the Realtime Database.
+* Still unverified: play between two real phones, the AirDrop link hand-off, tilt control,
+  and NFC. Those need devices, and NFC additionally needs the entitlement put back.
+
