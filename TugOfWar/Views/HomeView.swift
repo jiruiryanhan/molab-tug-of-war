@@ -64,16 +64,6 @@ struct HomeView: View {
                     Text("Same rules and physics, without a network.")
                 }
 
-                Section("How to Play") {
-                    Label("Two teams on one rope. Pull the knot past your goal line.",
-                          systemImage: "arrow.left.and.right")
-                    Label("Lift your end of the phone and flick it toward the TUG! arrow. Short and sharp, again and again — holding it at an angle does nothing.",
-                          systemImage: "iphone.gen3.radiowaves.left.and.right")
-                    Label("No room to swing? Swipe toward the arrow, tap the field, or press TUG!",
-                          systemImage: "hand.draw")
-                    Label("Rounds are played in landscape.", systemImage: "rotate.right")
-                }
-                .font(.subheadline)
             }
             .navigationTitle("Tug of War")
         }
