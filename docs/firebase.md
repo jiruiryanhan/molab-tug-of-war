@@ -300,19 +300,55 @@ and not just position.
 
 ## Rules
 
-```json
-{ "rules": { "tug": { "rooms": { "$code": {
-  ".read":  "auth != null",
-  ".write": "auth != null"
-} } } } }
+The authorization model is enforced in the database, not just assumed by the client. The
+full file is `database.rules.json`; the shape of it:
+
+| Path | Who may write |
+|---|---|
+| `rooms/{CODE}` | create it only if it does not exist and you name yourself host; delete it only if you are the host |
+| `meta/hostId` | the host (hand-off or clear); anyone else only to their own uid, and only once the old host's player record is gone |
+| `meta/*`, `state` | the host only |
+| `players/{uid}` | that uid; the host additionally gets `team` and `slot` |
+| `inputs/{uid}` | that uid; the host additionally, because it zeroes every counter at round start |
+
+Reads stay open to any signed-in user at the room level, because `join()` has to read `meta`
+before there is a player record to check it against. The room code is still the only thing
+keeping strangers out of a room — but now a stranger who guesses one cannot publish the rope,
+cannot change the status, cannot pull for you, and cannot rename or unseat you.
+
+Validation covers the rest: `status` and `team` only accept their real enum values, `tugs`
+must be a non-negative number, a player record's `id` must equal its own key, avatars are
+capped at 40 000 base64 characters, and `$other: { ".validate": false }` at each level means
+no extra keys can be smuggled in anywhere.
+
+Two things worth knowing about how the rules engine behaves here, both of which the tests
+below pinned down rather than assumed:
+
+* `.write` **cascades downward** but `.validate` does not, so the room-level rule that
+  permits creation has to be narrow enough (`!data.exists()`) that it cannot be reused to
+  write anything else later.
+* `.validate` is **skipped for deletes**. That is what lets the host clear `meta/winner` and
+  `meta/startAt` by writing null while their validate rules demand a real value.
+
+### Testing the rules
+
+Rules of this shape cannot be checked by reading them. `docs/rules-test.mjs` is a matrix of
+54 cases run against the Realtime Database emulator — every write the app actually performs,
+each from the right uid and from the wrong one:
+
+```
+node docs/rules-test.mjs       # with the emulator on port 9077
+================  54 passed, 0 failed  ================
 ```
 
-Anyone signed in — which, with anonymous auth, is anyone running the app — can read and
-write any room. That is honest for a class project: the whole security model is that room
-codes are not guessable enough to be worth guessing. A stricter version would check that a
-phone only writes its own `players/{uid}` and `inputs/{uid}` and that only `meta/hostId`
-writes `state`; the rules language can express it, and it is the obvious next step if this
-ever left the classroom.
+It includes the four multi-path updates verbatim (`startRound`, `backToLobby`,
+`finishRound`, and the host hand-off in `leave`), the whole host-migration sequence, and a
+pair of canaries that fail loudly if the rules are being bypassed instead of enforced. To
+run it:
+
+```bash
+npx firebase-tools emulators:start --only database --project demo-tug
+```
 
 ## What it costs
 
