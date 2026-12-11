@@ -49,7 +49,7 @@ one flick — which accelerates then slows — cannot count twice.
 
 The yank's direction is projected onto the on-screen pull direction. Straight along the
 arrow at full strength is two tugs, weak or crooked is one, and more than about 78° off the
-arrow is nothing. Strength scales from the threshold up to 4.0 level-widths per second.
+arrow is nothing. Strength scales from the threshold up to 2.8 level-widths per second.
 
 `PlayerInput` carries a monotonic `tugs` count and nothing else; the steady pull is gone
 from the wire. `GameEngine.consumeTugs` turns each new tug into an impulse, so both arenas
