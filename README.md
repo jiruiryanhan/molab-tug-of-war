@@ -4,21 +4,28 @@ MoLab final project. A real-time tug-of-war you play with friends, each on their
 iPhone. **Yank the phone toward the TUG! arrow** — short and sharp, again and again, the way
 you actually pull a rope. Holding it at an angle does nothing. Swipe, tap, or hit the big
 button when there is no room to swing. Every player is a round dot with a coloured border and their photo
-(or initials) in the middle. The camera stays on *you* but always keeps the centre line or
-the hole in view, panning and zooming smoothly as the rope moves.
+(or initials) in the middle. The camera stays on *you* but always keeps the centre line in
+view, panning and zooming smoothly as the rope moves.
 
 One arena: two teams on one rope. Pull the knot past your goal line and you win.
 
-Join a room three ways: **type the 4-letter code**, **open an AirDropped link**
-(`tugofwar://join/ABCD`, the app's own URL scheme), or **tap an NFC tag** that the host
-wrote the link onto. There is also an offline **practice vs bots** mode that uses the same
-physics and the same room logic without a network.
+Join a room two ways: **type the 4-letter code** or **open an AirDropped link**
+(`tugofwar://join/ABCD`, the app's own URL scheme). There is also an offline **practice vs
+bots** mode that uses the same physics and the same room logic without a network.
 
 Written in Swift / SwiftUI (iOS 17+). The interface is plain system UI — `Form`, `List`,
 system colours, SF Symbols, `Gauge`, native sheets and toolbars — so it looks like the rest
 of iOS and follows light and dark mode and Dynamic Type. Only the playing field is drawn by
 hand, with a SwiftUI `Canvas`. Multiplayer is Firebase **Realtime Database** with anonymous
 auth, the same approach as the class MoLobby / AnonLobby examples.
+
+## Try it
+
+it's on TestFlight, so you dont need xcode or a firebase project:
+
+https://testflight.apple.com/join/jfeVUNds
+
+needs an iPhone on iOS 17 or newer. You need two phones for a real room, with one phone you can still play practice vs bots.
 
 ## Repo layout
 
@@ -33,7 +40,7 @@ TugOfWar/
   Session/                 RoomSession (lobby + host loop + interpolation + camera), bots
   Views/                   Home (Form), Lobby (List), Game canvas + HUD, results sheet
 database.rules.json        Realtime Database rules (signed-in users only)
-docs/demo/                 screen recordings of both arenas
+docs/demo/                 screen recordings (some show the old circular arena)
 docs/ai-usage.md           AI assistance log (prompt + what was produced)
 docs/proposal-week10.md    the original week-10 proposal and plan
 ```
@@ -50,28 +57,25 @@ docs/proposal-week10.md    the original week-10 proposal and plan
    and download the plist again. Without a plist the app still runs, but only practice mode.
 3. If you use your own Firebase project, paste `database.rules.json` into
    *Realtime Database → Rules*.
-4. Signing: set your team under *Signing & Capabilities*. NFC tag reading needs a paid
-   developer team; if Xcode complains about the NFC entitlement with a Personal Team, remove
-   the `com.apple.developer.nfc.readersession.formats` entry from `TugOfWar.entitlements`.
-   The NFC buttons then simply report "not available".
+4. Signing: set your team under *Signing & Capabilities*.
 5. Debug builds accept launch arguments (Xcode: *Edit Scheme → Run → Arguments*) that jump
    straight into a practice round, handy for demos and for the simulator:
-   `--practice=circular,individual --bots=5 --autostart --autotug` (`--autotug` makes your
+   `--practice=1 --bots=5 --autostart --autotug` (`--autotug` makes your
    own dot pull by itself). The same flags work as environment variables `TUG_PRACTICE`,
    `TUG_BOTS`, `TUG_AUTOSTART`, `TUG_AUTOTUG` (with `simctl launch`, prefix them with
    `SIMCTL_CHILD_`).
-6. Run on real iPhones for tilt and NFC. The simulator has no motion sensors, so there you
+6. Run on real iPhones for the yank. The simulator has no motion sensors, so there you
    pull with swipes, taps and the TUG! button (the HUD says which inputs are live).
 
 ## How to play
 
 1. Set your name and (optionally) a photo on the home screen.
-2. **Host:** *Create a room*, pick the arena, and share the code / AirDrop the link /
-   *Write tag*. **Others:** type the code, open the link, or *Tap an NFC tag*.
-3. In the lobby (Team Linear) pick your team or let the host *Split randomly*. In Circular,
-   teams and seats are drawn randomly when the host presses *Start round*.
-4. 3-2-1, GO. Tilt toward the arrow to pull; swipe toward the arrow, tap the field or press
-   **TUG!** for a burst. *recenter* re-zeroes the tilt to how you're holding the phone now.
+2. **Host:** *Create a room* and share the code or AirDrop the link. **Others:** type the
+   code or open the link.
+3. In the lobby pick your team or let the host *Split Teams Randomly*.
+4. 3-2-1, GO. Yank the phone toward the arrow to pull; swipe toward the arrow, tap the field
+   or press **TUG!** for a burst. *recenter* re-zeroes the tilt to how you're holding the
+   phone now.
 5. The host can *Play again* (new random seats) or go *Back to lobby*. Late joiners watch
    and are seated in the next round. If the host leaves, the longest-present player takes
    over automatically.
@@ -82,10 +86,10 @@ Everything for a room lives under `tug/rooms/{CODE}` in Realtime Database:
 
 | node | who writes | what |
 |---|---|---|
-| `meta` | host | mode, team mode, `hostId`, `status` (lobby → countdown → playing → finished), `startAt`, `round`, `winner`, `slotCount` |
-| `players/{uid}` | each phone | name, tiny base64 photo, team, `slot` (−1 = not in this round), join time |
-| `inputs/{uid}` | each phone, ≤10/s while playing | `pull` 0…1 from tilt, `tugs` (monotonic count of bursts) |
-| `state` | host, ~12/s | knot / ring position + velocity, hole radius, eliminated players, elapsed time |
+| `meta` | host | `code`, `hostId`, `status` (lobby → countdown → playing → finished), `createdAt`, `startAt`, `round`, `winner` |
+| `players/{uid}` | each phone | `id`, `name`, tiny base64 `photo`, `team`, `slot` (−1 = not in this round), `joinedAt` |
+| `inputs/{uid}` | each phone, ≤10/s while playing | `tugs` (monotonic count for the round) and `t` |
+| `state` | host, ~12/s | knot position `x` + velocity `vx`, `seq`, `elapsed`, `t` |
 
 * **One phone simulates.** The host runs `GameEngine` at display rate and publishes
   `state`. Everyone else glides toward the latest `state`, extrapolated by its velocity, so
@@ -131,10 +135,45 @@ Everything for a room lives under `tug/rooms/{CODE}` in Realtime Database:
 
 ## Status
 
-Built with Xcode 27.2 and verified in the iOS Simulator in practice mode, in light and dark
-mode (both arenas, camera, eliminations, sudden death, results, rematch). Online play against another phone, AirDrop links,
-tilt and NFC need real devices and a Firebase plist — see *Setup*. The original proposal
-and week-10 notes are in [docs/proposal-week10.md](docs/proposal-week10.md).
+Built with Xcode 27.2. Its on TestFlight and passed app review for external testing.
+
+tested: three simulators in one room on the real firebase project, all three agreed on who won. The database rules, with a 54 case test (`node docs/rules-test.mjs`). practice mode vs bots.
+
+not really tested: the yank on real phones with real people, and AirDrop links. The original proposal is in [docs/proposal-week10.md](docs/proposal-week10.md).
+
+## What I learned
+
+The biggest one: the input is a running total, not an event. 
+
+So everybody's phone just keeps writing how many times that I've tapped this round, and then the host just subtracts what it saw last time, which somehow makes everything easier. The real-time database is last write wins; there is no queue. If a tug was a message, two tugs landing close together means one of them is just gone.
+
+With the total, it doesn't matter if the write gets lost, shows up twice, or the phone reconnects: the number is still correct
+
+What counts as a "tug" took three tries.
+
+My proposal said tilt the phone and hold it, "without shaking the phone hard". built that first. It worked and it was boring, you just lean and wait. second try was reading the phone's acceleration to catch a yank, but that measures sliding the phone sideways, and pulling a rope is more like swinging one end of it. The version in the app goes back to tilt, but only the flick counts, not the angle.
+
+then the return stroke. Every yank has a way back, and if the way back counts you are pulling for the other team every time you level the phone. so it only looks at how fast the tilt is moving away from the middle, and ignores everything coming back. sounds obvious now, it wasnt.
+
+one phone has to be the referee. I asked this in my proposal ("should one phone calculate the rope position for both players?") and the answer is yes, if every phone runs its own physics then every phone has its own rope.
+
+Why not a referee in the cloud? 
+
+The database cant run code, it only stores things and tells phones when something changed. So a cloud referee means cloud functions, and a function wakes up when something is written and then goes away, its not a loop that ticks 12 times a second. Also needs the paid plan. Or a real server, and then I have a server. So the referee is just the phone that made the room, the host.
+
+Getting it onto testflight took about as long as a feature.
+
+last one isnt really about code. An app like this is a very cheap way to get a whole room into something. everyone already has the phone, joining is four letters, no account, and a round is over so fast that losing costs nothing. people just go again.
+
+## Next steps
+
+- play it with real people. more than 3 phones, and not all on one wifi. the yank numbers in `MotionInput` were never tuned by feel, the simulator has no motion sensor
+- get NFC working. Tapping a tag to join was in the plan but its switched off in the build right now
+- break it on purpose. pull the host off wifi in the middle of a round and see if the takeover really holds
+- tests for `GameEngine`, there are none
+- old rooms never get deleted
+- show how many times each person tugged on the results screen. first thing everyone asks
+- maybe try the cloud referee for real, if strangers ever play this
 
 ## Sources and assistance
 
